@@ -6,7 +6,7 @@ import CONFIG from "../../config/api";
 const API = `${CONFIG.API_ENDPOINT}/gestion-facturacion/auditoria`;
 const auth = () => ({ headers: { Authorization: `Token ${getToken()}` } });
 
-type Vista = "medicos" | "lumier" | "sin_facturar" | "indicadores" | "tarifas" | "errores_resultados";
+type Vista = "medicos" | "lumier" | "sin_facturar" | "indicadores" | "tarifas" | "errores_resultados" | "medico_resultado";
 
 interface MedicoResumen {
   cod_medico: number; medico: string; especialidad: string; lineas: number; honorario: number;
@@ -69,7 +69,7 @@ const TIPO_HALLAZGO: Record<string, { texto: string; color: [string, string] }> 
 };
 const DECISION_TEXTO: Record<string, string> = {
   ZEUS: "Se paga al médico de Zeus", LUMIER: "Se paga al médico de Lumier",
-  REVISADO: "Revisado", DESCARTADO: "Descartado",
+  RESULTADO: "Se paga al médico del resultado", REVISADO: "Revisado", DESCARTADO: "Descartado",
 };
 const ESTADO_COLOR: Record<string, [string, string]> = {
   PENDIENTE: ["#f1f5f9", "#475569"], OK: ["#dcfce7", "#166534"], GLOSA: ["#fee2e2", "#991b1b"],
@@ -142,6 +142,7 @@ export function AuditoriaHonorarios() {
           ["indicadores", "Indicadores"],
           ["tarifas", "Tarifas"],
           ["errores_resultados", "Errores en resultados"],
+          ["medico_resultado", "Médico del resultado"],
         ] as [Vista, string][]).map(([k, label]) => (
           <button key={k} onClick={() => { setVista(k); setMedicoSel(null); setMedicoLumier("Todos"); }} style={{
             padding: "12px 20px", border: "none", cursor: "pointer", background: "transparent", fontWeight: 600, fontSize: 14,
@@ -158,7 +159,7 @@ export function AuditoriaHonorarios() {
               <input type="month" value={periodo} onChange={e => { setPeriodo(e.target.value); setMedicoSel(null); }} style={inputStyle} />
             </Filtro>
             <div style={{ flex: 1 }} />
-            {vista !== "errores_resultados" && <>
+            {vista !== "errores_resultados" && vista !== "medico_resultado" && <>
             <input ref={lumierInput} type="file" accept=".xlsx,.xls" style={{ display: "none" }}
               onChange={e => e.target.files?.[0] && subirLumier(e.target.files[0])} />
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
@@ -191,6 +192,7 @@ export function AuditoriaHonorarios() {
         {vista === "indicadores" && <Indicadores />}
         {vista === "tarifas" && <Tarifas periodo={periodo} />}
         {vista === "errores_resultados" && <ErroresResultados periodo={periodo} />}
+        {vista === "medico_resultado" && <MedicoResultado periodo={periodo} onCambio={cargarResumen} />}
       </div>
     </div>
   );
@@ -1569,3 +1571,176 @@ const btnSmall = (color: string): React.CSSProperties => ({
   padding: "4px 10px", background: color, color: "#fff", border: "none", borderRadius: 6, cursor: "pointer", fontWeight: 600, fontSize: 11,
   marginRight: 4, marginBottom: 3,
 });
+
+
+// ── Médico del resultado ────────────────────────────────────────────────────
+// Mes vencido: el médico al que se le paga cada línea debe ser el que firma el RESULTADO cargado en GE.
+
+interface HallazgoResultado {
+  clave: string; tipo: "MEDICO_RESULTADO" | "RESULTADO_SIN_MEDICO"; fecha: string | null; estudio: number;
+  paciente: string; documento: string; cups: string; examen: string; medico_zeus: string;
+  medico_pagado: string; cod_medico_pagado: number | null; medico_resultado: string;
+  cod_medico_resultado: number | null; leido: string; decision: string; nota: string; validado_por: string;
+}
+const TIPO_RESULTADO: Record<string, { texto: string; color: [string, string] }> = {
+  MEDICO_RESULTADO:     { texto: "Médico diferente al del resultado", color: ["#fee2e2", "#991b1b"] },
+  RESULTADO_SIN_MEDICO: { texto: "No se identificó el médico", color: ["#f1f5f9", "#475569"] },
+};
+
+function MedicoResultado({ periodo, onCambio }: { periodo: string; onCambio: () => void }) {
+  const [datos, setDatos] = useState<{
+    hallazgos: HallazgoResultado[]; leyendo: boolean;
+    resultados: { admisiones: number; con_resultado: number; sin_leer: number };
+  } | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [tipoF, setTipoF] = useState("MEDICO_RESULTADO");
+  const [estadoF, setEstadoF] = useState("Pendientes");
+  const [medicoF, setMedicoF] = useState("Todos");
+  const [buscar, setBuscar] = useState("");
+  const [notas, setNotas] = useState<Record<string, string>>({});
+  const [error, setError] = useState("");
+
+  const cargar = useCallback(async () => {
+    setCargando(true);
+    try {
+      const { data } = await axios.get(`${API}/resultados-medico/`, { ...auth(), params: { periodo } });
+      setDatos(data);
+    } catch (e) {
+      setError(errorDe(e, "No se pudieron cargar los resultados"));
+    } finally {
+      setCargando(false);
+    }
+  }, [periodo]);
+  useEffect(() => { cargar(); }, [cargar]);
+  // Mientras se leen los PDFs, el avance se actualiza cada 20 segundos
+  useEffect(() => {
+    if (!datos?.leyendo) return;
+    const t = setTimeout(cargar, 20000);
+    return () => clearTimeout(t);
+  }, [datos, cargar]);
+
+  const leer = async () => {
+    setError("");
+    try {
+      await axios.post(`${API}/resultados-medico/leer/`, { periodo }, auth());
+      await cargar();
+    } catch (e) {
+      setError(errorDe(e, "No se pudo iniciar la lectura"));
+    }
+  };
+  const resolver = async (h: HallazgoResultado, decision: string) => {
+    try {
+      await axios.post(`${API}/lumier/resolver/`, { periodo, clave: h.clave, decision, nota: notas[h.clave] ?? h.nota }, auth());
+      await cargar(); onCambio();
+    } catch (e) {
+      setError(errorDe(e, "No se pudo guardar"));
+    }
+  };
+
+  if (cargando && !datos) return <Cargando />;
+  if (!datos) return error ? <Mensaje color="#991b1b" fondo="#fee2e2" texto={error} onCerrar={() => setError("")} /> : null;
+
+  const r = datos.resultados;
+  const medicos = Array.from(new Set(datos.hallazgos.map(h => h.medico_pagado).filter(Boolean))).sort();
+  const q = buscar.trim().toUpperCase();
+  const lista = datos.hallazgos.filter(h =>
+    (tipoF === "Todos" || h.tipo === tipoF) &&
+    (estadoF === "Todos" || (estadoF === "Pendientes" ? !h.decision : !!h.decision)) &&
+    (medicoF === "Todos" || h.medico_pagado === medicoF) &&
+    (!q || `${h.paciente} ${h.documento} ${h.cups} ${h.examen} ${h.estudio}`.toUpperCase().includes(q)));
+  const conteo = (t: string) => datos.hallazgos.filter(h => h.tipo === t && !h.decision).length;
+  const leidas = r.con_resultado - r.sin_leer;
+
+  return (
+    <>
+      {error && <Mensaje color="#991b1b" fondo="#fee2e2" texto={error} onCerrar={() => setError("")} />}
+      <div style={{ display: "flex", gap: 12, marginBottom: 14, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <Kpi valor={String(r.admisiones)} texto="Admisiones del mes" fondo="#f8fafc" color="#1e293b" />
+        <Kpi valor={`${leidas} / ${r.con_resultado}`} texto="Con resultado leído" fondo="#e0e7ff" color="#3730a3" />
+        {Object.entries(TIPO_RESULTADO).map(([k, v]) => (
+          <div key={k} onClick={() => setTipoF(tipoF === k ? "Todos" : k)} style={{ cursor: "pointer", outline: tipoF === k ? "2px solid #6d28d9" : "none", borderRadius: 10 }}>
+            <Kpi valor={String(conteo(k))} texto={v.texto} fondo={v.color[0]} color={v.color[1]} />
+          </div>
+        ))}
+        <div style={{ flex: 1 }} />
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
+          <button onClick={leer} disabled={datos.leyendo} style={{ ...btnStyle("#0f766e"), opacity: datos.leyendo ? 0.6 : 1 }}>
+            {datos.leyendo ? "Leyendo resultados…" : "Leer resultados del mes"}
+          </button>
+          <span style={{ fontSize: 11, color: "#94a3b8" }}>
+            {datos.leyendo ? "Se actualiza sola cada 20 s" : r.sin_leer ? `${r.sin_leer} admisiones con resultados sin leer` : "Todos los resultados leídos"}
+          </span>
+        </div>
+      </div>
+      <div style={{ display: "flex", gap: 12, marginBottom: 10, flexWrap: "wrap", alignItems: "flex-end" }}>
+        <Filtro etiqueta="Buscar">
+          <input value={buscar} onChange={e => setBuscar(e.target.value)} placeholder="Paciente, documento, CUPS, estudio" style={inputStyle} />
+        </Filtro>
+        <Filtro etiqueta="Médico a pagar">
+          <select value={medicoF} onChange={e => setMedicoF(e.target.value)} style={selectStyle}>
+            <option value="Todos">Todos</option>
+            {medicos.map(m => <option key={m} value={m}>{m}</option>)}
+          </select>
+        </Filtro>
+        <Filtro etiqueta="Estado" flex="0 1 160px">
+          <select value={estadoF} onChange={e => setEstadoF(e.target.value)} style={selectStyle}>
+            {["Pendientes", "Validados", "Todos"].map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        </Filtro>
+      </div>
+      <p style={{ fontSize: 12, color: "#64748b", margin: "0 0 10px" }}>
+        Se lee quién firma el resultado cargado en GE de cada admisión (del texto del PDF o, si está escaneado, con la IA) y se compara con el médico al que se le paga la línea.
+        La sedación no se valida. "Pagar al del resultado" pasa la línea a la auditoría de ese médico.
+      </p>
+      <div style={tablaWrap}>
+        <table style={tabla}>
+          <thead>
+            <tr style={thRow}>{["Tipo", "Fecha", "Paciente", "Servicio", "Se le paga a", "Firma el resultado", "Validación"].map(t => <th key={t} style={th}>{t}</th>)}</tr>
+          </thead>
+          <tbody>
+            {lista.map(h => (
+              <tr key={h.clave} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                <td style={td}><Chip texto={TIPO_RESULTADO[h.tipo]?.texto || h.tipo} color={TIPO_RESULTADO[h.tipo]?.color || ["#f1f5f9", "#475569"]} /></td>
+                <td style={{ ...td, whiteSpace: "nowrap" }}>{fecha(h.fecha)}<div style={{ fontSize: 11, color: "#94a3b8" }}>Est. {h.estudio}</div></td>
+                <td style={td}><div style={{ fontWeight: 600 }}>{h.paciente}</div><div style={{ fontSize: 11, color: "#64748b" }}>{h.documento}</div></td>
+                <td style={{ ...td, maxWidth: 240, fontSize: 12 }}><b>{h.cups}</b> {h.examen}</td>
+                <td style={{ ...td, fontSize: 12, color: "#1e40af" }}>{h.medico_pagado}</td>
+                <td style={{ ...td, maxWidth: 240, fontSize: 12 }}>
+                  <div style={{ color: "#0f766e", fontWeight: 600 }}>{h.medico_resultado || "—"}</div>
+                  {h.leido && <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 2 }}>Leído: {h.leido}</div>}
+                </td>
+                <td style={{ ...td, minWidth: 250 }}>
+                  {h.decision ? (
+                    <div>
+                      <Chip texto={DECISION_TEXTO[h.decision] || h.decision} color={["#dcfce7", "#166534"]} />
+                      {h.nota && <div style={{ fontSize: 11, color: "#475569", marginTop: 3 }}>{h.nota}</div>}
+                      <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>{h.validado_por}
+                        <button style={{ ...btnSmall("#94a3b8"), marginLeft: 6 }} onClick={() => resolver(h, "")}>Deshacer</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div>
+                      <input value={notas[h.clave] ?? ""} onChange={e => setNotas({ ...notas, [h.clave]: e.target.value })}
+                        placeholder="Nota (opcional)" style={{ ...inputStyle, width: "100%", marginBottom: 4, padding: "4px 8px", fontSize: 12 }} />
+                      {h.tipo === "MEDICO_RESULTADO" ? <>
+                        <button style={btnSmall("#1e40af")} onClick={() => resolver(h, "ZEUS")}>Dejar a Zeus</button>
+                        {h.cod_medico_resultado && <button style={btnSmall("#0f766e")} onClick={() => resolver(h, "RESULTADO")}>Pagar al del resultado</button>}
+                        <button style={btnSmall("#94a3b8")} onClick={() => resolver(h, "DESCARTADO")}>Descartar</button>
+                      </> : <>
+                        <button style={btnSmall("#16a34a")} onClick={() => resolver(h, "REVISADO")}>Revisado</button>
+                        <button style={btnSmall("#94a3b8")} onClick={() => resolver(h, "DESCARTADO")}>Descartar</button>
+                      </>}
+                    </div>
+                  )}
+                </td>
+              </tr>
+            ))}
+            {!lista.length && <tr><td colSpan={7} style={{ ...td, textAlign: "center", color: "#94a3b8" }}>
+              {r.con_resultado && leidas === 0 ? "Aún no se han leído los resultados de este mes: use \"Leer resultados del mes\"" : "Sin hallazgos con estos filtros"}
+            </td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
