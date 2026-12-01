@@ -81,6 +81,11 @@ export const TablaEstudioSueno: React.FC = () => {
   const [agendaFechaF, setAgendaFechaF]     = useState<Dayjs | null>(dayjs());
 
   useEffect(() => { dispatch(cargar_catalogos()); }, [dispatch]);
+  // Al entrar se cargan los registros del día (antes la tabla quedaba vacía hasta pulsar Filtrar)
+  useEffect(() => {
+    const hoy = dayjs().format("YYYY-MM-DD");
+    dispatch(cargar_registros(hoy, hoy));
+  }, [dispatch]);
 
   const recargar = () => dispatch(cargar_registros(
     fechaInicio?.format("YYYY-MM-DD") ?? dayjs().format("YYYY-MM-DD"),
