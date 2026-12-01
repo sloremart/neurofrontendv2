@@ -366,7 +366,7 @@ const DashboardCapacidadInstalada: React.FC = () => {
                                   />
                                 </TableCell>
                                 <TableCell align="right">
-                                  {sinCap ? (
+                                  {(sinCap || row.disponibles === null) ? (
                                     <Typography sx={{ fontSize: 12, color: "text.disabled" }}>—</Typography>
                                   ) : (
                                     <Typography sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "#0369A1" }}>
