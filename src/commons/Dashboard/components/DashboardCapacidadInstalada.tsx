@@ -435,6 +435,7 @@ const DashboardCapacidadInstalada: React.FC = () => {
                             <TableCell sx={{ pl: 2.5 }}>
                               <Typography sx={{ fontSize: 13, fontWeight: 800 }}>TOTAL</Typography>
                             </TableCell>
+                            <TableCell />{/* Unidad */}
                             <TableCell align="right">
                               <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "#0369A1" }}>
                                 {totalDisp.toLocaleString("es-CO")}
