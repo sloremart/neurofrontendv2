@@ -36,9 +36,12 @@ export const cargar_catalogos = () => async (dispatch: any) => {
 
 // ── Registros ────────────────────────────────────────────────────────────────
 
-export const cargar_registros = (fechaInicio: string, fechaFin: string) => async (dispatch: any) => {
+const filtros = (fechaInicio: string, fechaFin: string, especialista = "") =>
+  new URLSearchParams({ fecha_inicio: fechaInicio, fecha_fin: fechaFin, ...(especialista ? { especialista } : {}) }).toString();
+
+export const cargar_registros = (fechaInicio: string, fechaFin: string, especialista = "") => async (dispatch: any) => {
   try {
-    const res  = await fetch(`${BASE}/registros/?fecha_inicio=${fechaInicio}&fecha_fin=${fechaFin}`, { headers: headers() });
+    const res  = await fetch(`${BASE}/registros/?${filtros(fechaInicio, fechaFin, especialista)}`, { headers: headers() });
     const data = await res.json();
     dispatch(set_registros(Array.isArray(data) ? data : []));
   } catch {
@@ -109,5 +112,23 @@ export const buscar_pacientes_agenda = (fechaInicio: string, fechaFin: string) =
   } catch {
     control_error("Error consultando agenda");
     return [];
+  }
+};
+
+// Excel (.xlsx) generado en el backend con los mismos filtros de la tabla
+export const descargar_excel = async (fechaInicio: string, fechaFin: string, especialista = "") => {
+  try {
+    const res = await fetch(`${BASE}/registros/excel/?${filtros(fechaInicio, fechaFin, especialista)}`,
+      { headers: { Authorization: `Token ${token()}` } });
+    if (!res.ok) throw new Error();
+    const url = URL.createObjectURL(await res.blob());
+    const a = document.createElement("a");
+    const medico = especialista ? `_${especialista.replace(/\s+/g, "_")}` : "";
+    a.href = url;
+    a.download = `consolidado_sueno_${fechaInicio}_${fechaFin}${medico}.xlsx`;
+    a.click();
+    URL.revokeObjectURL(url);
+  } catch {
+    control_error("No se pudo generar el Excel");
   }
 };

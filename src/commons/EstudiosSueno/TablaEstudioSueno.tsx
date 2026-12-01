@@ -1,8 +1,5 @@
 import React, { useEffect, useState } from "react";
-import {
-  DataGrid, GridToolbarContainer, GridToolbarExport,
-  type GridColDef, type GridRowModel,
-} from "@mui/x-data-grid";
+import { DataGrid, type GridColDef } from "@mui/x-data-grid";
 import {
   Box, Button, Card, CardContent, Typography,
   Dialog, DialogTitle, DialogContent, DialogActions,
@@ -17,6 +14,7 @@ import DeleteIcon        from "@mui/icons-material/Delete";
 import SearchIcon        from "@mui/icons-material/Search";
 import CheckCircleIcon   from "@mui/icons-material/CheckCircle";
 import HighlightOffIcon  from "@mui/icons-material/HighlightOff";
+import FileDownloadIcon  from "@mui/icons-material/FileDownload";
 import { DatePicker, LocalizationProvider } from "@mui/x-date-pickers";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import dayjs, { Dayjs } from "dayjs";
@@ -26,7 +24,7 @@ import { Title } from "../../components/Title.tsx";
 import {
   cargar_catalogos, cargar_registros, crear_registro,
   actualizar_registro, eliminar_registro, buscar_pacientes_agenda,
-  control_error,
+  control_error, descargar_excel,
 } from "./store/thunks/EstudiosSuenoThunks.tsx";
 
 const HEADER_SX = {
@@ -64,17 +62,6 @@ const EMPTY_FORM = {
   observaciones: "",
 };
 
-function CustomToolbar() {
-  return (
-    <GridToolbarContainer>
-      <GridToolbarExport
-        csvOptions={{ utf8WithBom: true, delimiter: ",", fileName: "consolidado_sueno" }}
-        printOptions={{ disableToolbarButton: true }}
-      />
-    </GridToolbarContainer>
-  );
-}
-
 export const TablaEstudioSueno: React.FC = () => {
   const dispatch = useDispatch<AppDispatch>();
   const { registros, especialistas, tecnicos, estudios, equipos, entidades } =
@@ -87,18 +74,39 @@ export const TablaEstudioSueno: React.FC = () => {
   const [form, setForm]                     = useState({ ...EMPTY_FORM });
   const [fechaInicio, setFechaInicio]       = useState<Dayjs | null>(dayjs());
   const [fechaFin, setFechaFin]             = useState<Dayjs | null>(dayjs());
+  const [medicoF, setMedicoF]               = useState("");
+  const [descargando, setDescargando]       = useState(false);
   const [agendaRows, setAgendaRows]         = useState<any[]>([]);
   const [agendaFechaI, setAgendaFechaI]     = useState<Dayjs | null>(dayjs());
   const [agendaFechaF, setAgendaFechaF]     = useState<Dayjs | null>(dayjs());
 
   useEffect(() => { dispatch(cargar_catalogos()); }, [dispatch]);
 
+  const recargar = () => dispatch(cargar_registros(
+    fechaInicio?.format("YYYY-MM-DD") ?? dayjs().format("YYYY-MM-DD"),
+    fechaFin?.format("YYYY-MM-DD")    ?? dayjs().format("YYYY-MM-DD"),
+    medicoF,
+  ));
+
   const handleFiltrar = async () => {
     if (!fechaInicio || !fechaFin) { control_error("Seleccione rango de fechas"); return; }
     setLoading(true);
-    await dispatch(cargar_registros(fechaInicio.format("YYYY-MM-DD"), fechaFin.format("YYYY-MM-DD")));
+    await recargar();
     setLoading(false);
   };
+
+  const handleExcel = async () => {
+    if (!fechaInicio || !fechaFin) { control_error("Seleccione rango de fechas"); return; }
+    setDescargando(true);
+    await descargar_excel(fechaInicio.format("YYYY-MM-DD"), fechaFin.format("YYYY-MM-DD"), medicoF);
+    setDescargando(false);
+  };
+
+  // Médicos del catálogo + los que ya están en los registros (por si alguno ya no está activo en Zeus)
+  const medicos = Array.from(new Set([
+    ...especialistas.map((e: any) => e.nombre),
+    ...registros.map((r: any) => r.especialista),
+  ].filter(Boolean))).sort();
 
   const handleOpenNuevo = () => { setForm({ ...EMPTY_FORM }); setEditId(null); setDialogOpen(true); };
   const handleOpenEditar = (row: any) => {
@@ -130,10 +138,7 @@ export const TablaEstudioSueno: React.FC = () => {
       await dispatch(crear_registro(form));
     }
     setDialogOpen(false);
-    await dispatch(cargar_registros(
-      fechaInicio?.format("YYYY-MM-DD") ?? dayjs().format("YYYY-MM-DD"),
-      fechaFin?.format("YYYY-MM-DD")    ?? dayjs().format("YYYY-MM-DD"),
-    ));
+    await recargar();
     setLoading(false);
   };
 
@@ -141,10 +146,7 @@ export const TablaEstudioSueno: React.FC = () => {
     if (!window.confirm("¿Eliminar este registro?")) return;
     setLoading(true);
     await dispatch(eliminar_registro(id));
-    await dispatch(cargar_registros(
-      fechaInicio?.format("YYYY-MM-DD") ?? dayjs().format("YYYY-MM-DD"),
-      fechaFin?.format("YYYY-MM-DD")    ?? dayjs().format("YYYY-MM-DD"),
-    ));
+    await recargar();
     setLoading(false);
   };
 
@@ -236,6 +238,12 @@ export const TablaEstudioSueno: React.FC = () => {
               <DatePicker label="Fecha fin"    value={fechaFin}    onChange={setFechaFin}
                 slotProps={{ textField: { size: "small" } }} />
             </LocalizationProvider>
+            <Autocomplete
+              size="small" sx={{ minWidth: 280 }}
+              options={medicos} value={medicoF || null}
+              onChange={(_, v) => setMedicoF(v ?? "")}
+              renderInput={(params) => <TextField {...params} label="Médico (todos)" />}
+            />
             <Button variant="outlined" startIcon={<FilterAltIcon />} onClick={handleFiltrar} disabled={loading}
               sx={{ borderColor: "#1E2E71", color: "#1E2E71" }}>
               Filtrar
@@ -243,6 +251,10 @@ export const TablaEstudioSueno: React.FC = () => {
             <Button variant="outlined" startIcon={<SearchIcon />} onClick={() => setAgendaOpen(true)}
               sx={{ borderColor: "#0F4374", color: "#0F4374" }}>
               Buscar en agenda
+            </Button>
+            <Button variant="outlined" startIcon={<FileDownloadIcon />} onClick={handleExcel} disabled={descargando}
+              sx={{ borderColor: "#16A34A", color: "#16A34A" }}>
+              {descargando ? "Generando..." : "Descargar Excel"}
             </Button>
             <Button variant="contained" startIcon={<AddIcon />} onClick={handleOpenNuevo}
               sx={{ background: "linear-gradient(90deg,#381A73,#1E2E71)", ml: "auto" }}>
@@ -265,7 +277,6 @@ export const TablaEstudioSueno: React.FC = () => {
             loading={loading}
             pageSizeOptions={[25, 50, 100]}
             initialState={{ pagination: { paginationModel: { pageSize: 50 } } }}
-            slots={{ toolbar: CustomToolbar }}
           />
         </CardContent>
       </Card>
