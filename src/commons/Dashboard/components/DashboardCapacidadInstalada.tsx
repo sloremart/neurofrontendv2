@@ -3,7 +3,7 @@ import {
   Box, Typography, Paper, Grid, CircularProgress, Alert, AlertTitle,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   Chip, LinearProgress, Tooltip, IconButton, MenuItem, Select,
-  FormControl, InputLabel, SelectChangeEvent, Tabs, Tab,
+  FormControl, InputLabel, SelectChangeEvent, Tabs, Tab, TextField,
 } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Refresh";
 import EventIcon from "@mui/icons-material/Event";
@@ -75,6 +75,8 @@ interface Comparativo {
 interface DatosCap {
   ok: boolean;
   mes: string;
+  fecha_ini: string;
+  fecha_fin: string;
   resumen: Resumen;
   consultorios: Consultorio[];
   servicios: Servicio[];
@@ -95,25 +97,17 @@ const colorOcupacion = (p: number): "success" | "warning" | "error" | "info" => 
   return "error";
 };
 
-const mesLabel = (ym: string) => {
-  const [y, m] = ym.split("-");
-  const nombres = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
-  return `${nombres[parseInt(m) - 1]} ${y}`;
+const fmtFecha = (iso: string) => {
+  if (!iso || iso.length < 10) return iso;
+  const [y, m, d] = iso.split("-");
+  const meses = ["Ene","Feb","Mar","Abr","May","Jun","Jul","Ago","Sep","Oct","Nov","Dic"];
+  return `${d} ${meses[parseInt(m) - 1]} ${y}`;
 };
 
-const mesesDisponibles = (): string[] => {
-  const result: string[] = [];
-  const now = new Date();
-  for (let i = 0; i < 12; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    result.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`);
-  }
-  return result;
-};
-
-const mesActual = () => {
+const hoy = () => new Date().toISOString().slice(0, 10);
+const primerDiaMes = () => {
   const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01`;
 };
 
 // ── Alertas ────────────────────────────────────────────────────────────────
@@ -172,16 +166,17 @@ const DashboardCapacidadInstalada: React.FC = () => {
   const [datos, setDatos]               = useState<DatosCap | null>(null);
   const [cargando, setCargando]         = useState(false);
   const [error, setError]               = useState<string | null>(null);
-  const [mes, setMes]                   = useState(mesActual());
+  const [desde, setDesde]               = useState(primerDiaMes());
+  const [hasta, setHasta]               = useState(hoy());
   const [tabActual, setTabActual]       = useState(0);
   const [medicoFiltro, setMedicoFiltro] = useState<string>("");
 
-  const cargar = useCallback(async (mesParam: string) => {
+  const cargar = useCallback(async (d: string, h: string) => {
     setCargando(true);
     setError(null);
     try {
       const res = await fetch(
-        `${CONFIG.API_ENDPOINT}/gedocumental/capacidad-instalada/?mes=${mesParam}`,
+        `${CONFIG.API_ENDPOINT}/gedocumental/capacidad-instalada/?desde=${d}&hasta=${h}`,
         { headers: { Authorization: `Token ${localStorage.getItem("token") || ""}` } }
       );
       const json = await res.json();
@@ -195,9 +190,7 @@ const DashboardCapacidadInstalada: React.FC = () => {
     }
   }, []);
 
-  useEffect(() => { cargar(mes); }, [mes, cargar]);
-
-  const meses = mesesDisponibles();
+  useEffect(() => { cargar(desde, hasta); }, [desde, hasta, cargar]);
 
   const medicosUnicos = useMemo(() => {
     if (!datos) return [];
@@ -243,14 +236,28 @@ const DashboardCapacidadInstalada: React.FC = () => {
               </Select>
             </FormControl>
           )}
-          <FormControl size="small" sx={{ minWidth: 150 }}>
-            <InputLabel>Mes</InputLabel>
-            <Select value={mes} label="Mes" onChange={(e: SelectChangeEvent) => setMes(e.target.value)} startAdornment={<EventIcon sx={{ mr: 0.5, fontSize: 16, color: "text.secondary" }} />}>
-              {meses.map((m) => <MenuItem key={m} value={m}>{mesLabel(m)}</MenuItem>)}
-            </Select>
-          </FormControl>
+          <TextField
+            label="Desde"
+            type="date"
+            size="small"
+            value={desde}
+            onChange={(e) => setDesde(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            inputProps={{ max: hasta }}
+            sx={{ minWidth: 150 }}
+          />
+          <TextField
+            label="Hasta"
+            type="date"
+            size="small"
+            value={hasta}
+            onChange={(e) => setHasta(e.target.value)}
+            InputLabelProps={{ shrink: true }}
+            inputProps={{ min: desde, max: hoy() }}
+            sx={{ minWidth: 150 }}
+          />
           <Tooltip title="Recargar">
-            <IconButton onClick={() => cargar(mes)} disabled={cargando} size="small">
+            <IconButton onClick={() => cargar(desde, hasta)} disabled={cargando} size="small">
               <RefreshIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -267,7 +274,7 @@ const DashboardCapacidadInstalada: React.FC = () => {
           {/* KPIs */}
           <Grid container spacing={2} sx={{ mb: 3 }}>
             {[
-              { label: "Total programado", value: datos.resumen.total_programado, sub: mesLabel(datos.mes), color: "#6D28D9" },
+              { label: "Total programado", value: datos.resumen.total_programado, sub: `${fmtFecha(datos.fecha_ini)} – ${fmtFecha(datos.fecha_fin)}`, color: "#6D28D9" },
               { label: "Agendados",        value: datos.resumen.agendados,        sub: `${datos.resumen.pct_ocupacion}% de ocupación`, color: "#059669" },
               { label: "Disponibles",      value: datos.resumen.disponibles,      sub: `${pct(datos.resumen.disponibles, datos.resumen.total_programado)}% libre`, color: "#0EA5E9" },
               { label: "Bloqueados",       value: datos.resumen.bloqueados,       sub: `${pct(datos.resumen.bloqueados, datos.resumen.total_programado)}% del total`, color: "#F59E0B" },
@@ -283,7 +290,7 @@ const DashboardCapacidadInstalada: React.FC = () => {
             <Paper elevation={0} sx={{ border: "1px solid", borderColor: "divider", borderRadius: 2, mb: 3, overflow: "hidden" }}>
               <Box sx={{ px: 2.5, py: 1.5, borderBottom: "1px solid", borderColor: "divider", bgcolor: "grey.50" }}>
                 <Typography sx={{ fontSize: 11, fontWeight: 700, letterSpacing: 0.8, textTransform: "uppercase", color: "text.secondary" }}>
-                  Alertas y recomendaciones — {mesLabel(datos.mes)}
+                  Alertas y recomendaciones — {fmtFecha(datos.fecha_ini)} al {fmtFecha(datos.fecha_fin)}
                 </Typography>
               </Box>
               <Box sx={{ p: 2, display: "flex", flexDirection: "column", gap: 1 }}>
