@@ -171,6 +171,209 @@ const TabPanel: React.FC<{ children: React.ReactNode; value: number; index: numb
 // ── Tabla header reutilizable ──────────────────────────────────────────────
 const TH = { fontWeight: 700, fontSize: 11, textTransform: "uppercase" as const, letterSpacing: 0.5, color: "text.secondary", bgcolor: "grey.50" };
 
+// ── Comparativo vs capacidad instalada ─────────────────────────────────────
+// Denominadores del Excel de la entidad vs lo agendado en Zeus, agrupado por sede.
+const NIVELES = [
+  { min: 85, texto: "Óptima",  color: "#15803D", fondo: "#F0FDF4" },
+  { min: 60, texto: "Buena",   color: "#1D4ED8", fondo: "#EFF6FF" },
+  { min: 35, texto: "Baja",    color: "#B45309", fondo: "#FFFBEB" },
+  { min: 0,  texto: "Crítica", color: "#B91C1C", fondo: "#FEF2F2" },
+];
+const nivel = (p: number) => NIVELES.find((n) => p >= n.min) ?? NIVELES[NIVELES.length - 1];
+const COLOR_CONF = "#4C1D95";   // confirmados y atendidos
+const COLOR_PEND = "#C4B5FD";   // agendados aún sin atender
+const UNIDAD_TXT: Record<string, string> = { estudios: "Estudios", espacios: "Espacios", servicios: "Horas" };
+const fmt = (v: number | null | undefined) => (v || v === 0 ? v.toLocaleString("es-CO") : "—");
+
+const BarraUso: React.FC<{ conf: number; ag: number; cap: number }> = ({ conf, ag, cap }) => {
+  const escala = Math.max(cap, ag, 1);
+  const wConf = (Math.min(conf, ag) / escala) * 100;
+  const wPend = (Math.max(ag - conf, 0) / escala) * 100;
+  return (
+    <Tooltip title={`${fmt(conf)} confirmados · ${fmt(Math.max(ag - conf, 0))} por atender · capacidad ${fmt(cap)}`}>
+      <Box sx={{ position: "relative", height: 8, borderRadius: 4, bgcolor: "#F1F5F9", overflow: "hidden", display: "flex", gap: "2px" }}>
+        <Box sx={{ width: `${wConf}%`, bgcolor: COLOR_CONF, borderRadius: "4px 0 0 4px" }} />
+        <Box sx={{ width: `${wPend}%`, bgcolor: COLOR_PEND, borderRadius: wConf ? "0 4px 4px 0" : 4 }} />
+      </Box>
+    </Tooltip>
+  );
+};
+
+const NivelOcupacion: React.FC<{ p: number }> = ({ p }) => {
+  const n = nivel(p);
+  return (
+    <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.75, px: 1, py: 0.25, borderRadius: 1, bgcolor: n.fondo, minWidth: 92 }}>
+      <Box sx={{ width: 6, height: 6, borderRadius: "50%", bgcolor: n.color }} />
+      <Typography sx={{ fontSize: 12, fontWeight: 700, color: "text.primary", fontVariantNumeric: "tabular-nums" }}>{p.toFixed(1)}%</Typography>
+      <Typography sx={{ fontSize: 11, color: n.color, fontWeight: 600 }}>{n.texto}</Typography>
+    </Box>
+  );
+};
+
+const ComparativoCapacidad: React.FC<{ filas: Comparativo[] }> = ({ filas }) => {
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({});
+  const [verOtros, setVerOtros] = useState(false);
+
+  const conCap = filas.filter((f) => f.capacidad_excel > 0);
+  const sinCap = filas.filter((f) => !f.capacidad_excel);
+  const sumables = conCap.filter((f) => f.unidad !== "servicios");
+  const tot = {
+    cap: sumables.reduce((a, f) => a + f.capacidad_excel, 0),
+    ag: sumables.reduce((a, f) => a + f.agendados, 0),
+    conf: sumables.reduce((a, f) => a + f.confirmadas, 0),
+    canc: sumables.reduce((a, f) => a + f.canceladas, 0),
+    disp: sumables.reduce((a, f) => a + (f.disponibles ?? 0), 0),
+  };
+  const pGlobal = tot.cap ? (tot.ag / tot.cap) * 100 : 0;
+  const criticos = conCap.filter((f) => (f.pct_ocupacion ?? 0) < 35).length;
+  const sedes = Array.from(new Set(conCap.map((f) => f.sede))).sort();
+  const NOMBRE_SEDE: Record<string, string> = { "01": "Sede 01", "02": "Sede 02 · Imágenes" };
+
+  const th = { fontSize: 11, fontWeight: 600, color: "text.secondary", whiteSpace: "nowrap" as const, py: 1.25, borderBottom: "1px solid", borderColor: "divider", bgcolor: "background.paper" };
+  const td = { fontSize: 13, fontVariantNumeric: "tabular-nums" as const, py: 1.25 };
+
+  const Fila: React.FC<{ f: Comparativo; sub?: boolean }> = ({ f, sub }) => {
+    const p = f.pct_ocupacion ?? 0;
+    const tieneDesglose = (f.componentes?.length ?? 0) > 0;
+    const abierto = !!abiertos[f.servicio];
+    return (
+      <TableRow hover sx={{ "& td": { borderColor: "#F1F5F9" } }}>
+        <TableCell sx={{ pl: sub ? 6 : 2.5, py: 1.25 }}>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+            {tieneDesglose && (
+              <IconButton size="small" sx={{ ml: -1, p: 0.25 }} onClick={() => setAbiertos({ ...abiertos, [f.servicio]: !abierto })}>
+                <Typography sx={{ fontSize: 12, width: 14, color: "text.secondary", transform: abierto ? "rotate(90deg)" : "none", transition: "transform .15s" }}>▶</Typography>
+              </IconButton>
+            )}
+            <Box>
+              <Typography sx={{ fontSize: sub ? 12.5 : 13.5, fontWeight: sub ? 500 : 600, color: sub ? "text.secondary" : "text.primary" }}>{f.servicio}</Typography>
+              {!sub && (
+                <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                  {UNIDAD_TXT[f.unidad] ?? f.unidad}
+                  {tieneDesglose ? " · comparten consultorios, un solo denominador" : ""}
+                </Typography>
+              )}
+            </Box>
+          </Box>
+        </TableCell>
+        <TableCell align="right" sx={{ ...td, color: "text.secondary" }}>{sub ? "" : fmt(f.diario)}</TableCell>
+        <TableCell align="right" sx={{ ...td, fontWeight: 600 }}>
+          {sub ? "" : <Tooltip title={`Mensual: ${fmt(f.mensual)} · proporcional a los días del periodo`}><span>{fmt(f.capacidad_excel)}</span></Tooltip>}
+        </TableCell>
+        <TableCell align="right" sx={{ ...td, fontWeight: 700 }}>{fmt(f.agendados)}</TableCell>
+        <TableCell align="right" sx={td}>{fmt(f.confirmadas)}</TableCell>
+        <TableCell align="right" sx={{ ...td, color: "text.secondary" }}>{fmt(f.canceladas)}</TableCell>
+        <TableCell align="right" sx={td}>{sub ? "" : fmt(f.disponibles)}</TableCell>
+        <TableCell sx={{ py: 1.25, width: 180 }}>
+          {!sub && f.capacidad_excel > 0 && <BarraUso conf={f.confirmadas} ag={f.agendados} cap={f.capacidad_excel} />}
+        </TableCell>
+        <TableCell sx={{ pr: 2.5, py: 1.25 }}>{!sub && f.capacidad_excel > 0 && <NivelOcupacion p={p} />}</TableCell>
+      </TableRow>
+    );
+  };
+
+  const Resumen: React.FC<{ titulo: string; valor: string; detalle?: string; color?: string }> = ({ titulo, valor, detalle, color }) => (
+    <Box sx={{ flex: "1 1 180px", px: 2.5, py: 1.75, borderRight: "1px solid", borderColor: "divider", "&:last-child": { borderRight: 0 } }}>
+      <Typography sx={{ fontSize: 11, color: "text.secondary", fontWeight: 600 }}>{titulo}</Typography>
+      <Typography sx={{ fontSize: 22, fontWeight: 800, color: color ?? "text.primary", lineHeight: 1.3, fontVariantNumeric: "tabular-nums" }}>{valor}</Typography>
+      {detalle && <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{detalle}</Typography>}
+    </Box>
+  );
+
+  return (
+    <Box>
+      {/* Resumen */}
+      <Box sx={{ display: "flex", flexWrap: "wrap", borderBottom: "1px solid", borderColor: "divider" }}>
+        <Resumen titulo="Capacidad del periodo" valor={fmt(tot.cap)} detalle="Estudios y espacios" />
+        <Resumen titulo="Agendados" valor={fmt(tot.ag)} detalle={`${fmt(tot.conf)} confirmados y atendidos`} />
+        <Resumen titulo="Ocupación global" valor={`${pGlobal.toFixed(1)}%`} detalle={nivel(pGlobal).texto} color={nivel(pGlobal).color} />
+        <Resumen titulo="Espacios sin usar" valor={fmt(tot.disp)} detalle={`${fmt(tot.canc)} cancelados`} />
+        <Resumen titulo="Servicios en nivel crítico" valor={String(criticos)} detalle={`de ${conCap.length} con capacidad`} color={criticos ? "#B91C1C" : undefined} />
+      </Box>
+
+      {/* Leyenda */}
+      <Box sx={{ display: "flex", gap: 2.5, alignItems: "center", flexWrap: "wrap", px: 2.5, py: 1.25 }}>
+        {[[COLOR_CONF, "Confirmados y atendidos"], [COLOR_PEND, "Agendados por atender"], ["#F1F5F9", "Capacidad libre"]].map(([c, t]) => (
+          <Box key={t} sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+            <Box sx={{ width: 12, height: 8, borderRadius: 1, bgcolor: c, border: c === "#F1F5F9" ? "1px solid #E2E8F0" : 0 }} />
+            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{t}</Typography>
+          </Box>
+        ))}
+        <Typography sx={{ fontSize: 11, color: "text.secondary", ml: "auto" }}>
+          Ocupación = agendados ÷ capacidad · Óptima ≥ 85% · Buena ≥ 60% · Baja ≥ 35% · Crítica &lt; 35%
+        </Typography>
+      </Box>
+
+      <TableContainer>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell sx={{ ...th, pl: 2.5 }}>Servicio</TableCell>
+              <TableCell sx={th} align="right">Diario</TableCell>
+              <TableCell sx={th} align="right">Capacidad</TableCell>
+              <TableCell sx={th} align="right">Agendados</TableCell>
+              <TableCell sx={th} align="right">Confirmados</TableCell>
+              <TableCell sx={th} align="right">Cancelados</TableCell>
+              <TableCell sx={th} align="right">Disponibles</TableCell>
+              <TableCell sx={th}>Uso de la capacidad</TableCell>
+              <TableCell sx={{ ...th, pr: 2.5 }}>Ocupación</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {sedes.map((sede) => {
+              const grupo = conCap.filter((f) => f.sede === sede).sort((a, b) => (b.pct_ocupacion ?? 0) - (a.pct_ocupacion ?? 0));
+              return (
+                <React.Fragment key={sede}>
+                  <TableRow>
+                    <TableCell colSpan={9} sx={{ pl: 2.5, py: 0.75, bgcolor: "#F8FAFC", borderColor: "divider" }}>
+                      <Typography sx={{ fontSize: 11, fontWeight: 700, color: "#4C1D95", letterSpacing: 0.4 }}>
+                        {NOMBRE_SEDE[sede] ?? `Sede ${sede}`} · {grupo.length} servicios
+                      </Typography>
+                    </TableCell>
+                  </TableRow>
+                  {grupo.map((f) => (
+                    <React.Fragment key={f.servicio}>
+                      <Fila f={f} />
+                      {abiertos[f.servicio] && f.componentes.map((c) => (
+                        <Fila key={c.servicio} sub f={{ ...f, ...c, componentes: [], capacidad_excel: 0, disponibles: null }} />
+                      ))}
+                    </React.Fragment>
+                  ))}
+                </React.Fragment>
+              );
+            })}
+            <TableRow sx={{ "& td": { borderTop: "2px solid", borderColor: "divider", borderBottom: 0 } }}>
+              <TableCell sx={{ pl: 2.5, py: 1.5 }}>
+                <Typography sx={{ fontSize: 13, fontWeight: 800 }}>Total</Typography>
+                <Typography sx={{ fontSize: 11, color: "text.secondary" }}>Sin monitorizaciones (se miden en horas)</Typography>
+              </TableCell>
+              <TableCell align="right" sx={{ ...td, color: "text.secondary" }}>{fmt(sumables.reduce((a, f) => a + f.diario, 0))}</TableCell>
+              <TableCell align="right" sx={{ ...td, fontWeight: 700 }}>{fmt(tot.cap)}</TableCell>
+              <TableCell align="right" sx={{ ...td, fontWeight: 800 }}>{fmt(tot.ag)}</TableCell>
+              <TableCell align="right" sx={{ ...td, fontWeight: 700 }}>{fmt(tot.conf)}</TableCell>
+              <TableCell align="right" sx={{ ...td, color: "text.secondary" }}>{fmt(tot.canc)}</TableCell>
+              <TableCell align="right" sx={{ ...td, fontWeight: 700 }}>{fmt(tot.disp)}</TableCell>
+              <TableCell sx={{ py: 1.5 }}><BarraUso conf={tot.conf} ag={tot.ag} cap={tot.cap} /></TableCell>
+              <TableCell sx={{ pr: 2.5, py: 1.5 }}><NivelOcupacion p={pGlobal} /></TableCell>
+            </TableRow>
+            {sinCap.length > 0 && (
+              <TableRow>
+                <TableCell colSpan={9} sx={{ pl: 2.5, py: 1, bgcolor: "#F8FAFC", borderBottom: 0 }}>
+                  <Typography component="button" onClick={() => setVerOtros(!verOtros)}
+                    sx={{ fontSize: 11, color: "text.secondary", fontWeight: 600, background: "none", border: 0, cursor: "pointer", p: 0 }}>
+                    {verOtros ? "▾" : "▸"} {sinCap.length} servicios agendados sin capacidad en el Excel ({sinCap.map((f) => f.servicio.toLowerCase()).join(", ")})
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+            {verOtros && sinCap.map((f) => <Fila key={f.servicio} f={f} />)}
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
+  );
+};
+
 // ── Componente principal ───────────────────────────────────────────────────
 const DashboardCapacidadInstalada: React.FC = () => {
   const [datos, setDatos]               = useState<DatosCap | null>(null);
@@ -335,204 +538,7 @@ const DashboardCapacidadInstalada: React.FC = () => {
 
             {/* Tab 0 — Comparativo capacidad Excel vs agenda sistema */}
             <TabPanel value={tabActual} index={0}>
-              <TableContainer>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow sx={{ "& th": { ...TH, py: 1.5 } }}>
-                      <TableCell sx={{ pl: 2.5 }}>Servicio</TableCell>
-                      <TableCell align="center">Sede</TableCell>
-                      <TableCell>Unidad</TableCell>
-                      <TableCell align="right">Denominador diario</TableCell>
-                      <TableCell align="right">Capacidad del periodo</TableCell>
-                      <TableCell align="right" sx={{ color: "#0369A1 !important" }}>Espacios disponibles</TableCell>
-                      <TableCell align="right" sx={{ color: "#166534 !important" }}>Confirmados y atendidos</TableCell>
-                      <TableCell align="right" sx={{ color: "#B45309 !important" }}>Cancelados e incumplidos</TableCell>
-                      <TableCell align="right">Agendados</TableCell>
-                      <TableCell sx={{ minWidth: 160, pr: 2.5 }}>Ocupación</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {(() => {
-                      // Total en estudios/espacios: sin monitorizaciones (horas) ni servicios sin capacidad en el Excel
-                      const sumables  = datos.comparativo.filter((c) => c.capacidad_excel > 0 && c.unidad !== "servicios");
-                      const totalDisp = sumables.reduce((a, c) => a + (c.disponibles ?? 0), 0);
-                      const totalConf = sumables.reduce((a, c) => a + (c.confirmadas ?? 0), 0);
-                      const totalCanc = sumables.reduce((a, c) => a + (c.canceladas ?? 0), 0);
-                      const totalAg   = sumables.reduce((a, c) => a + c.agendados, 0);
-                      const totalCap  = sumables.reduce((a, c) => a + c.capacidad_excel, 0);
-                      const totalDia  = sumables.reduce((a, c) => a + (c.diario ?? 0), 0);
-                      const num = (v: number) => (
-                        <Typography sx={{ fontSize: 13, fontVariantNumeric: "tabular-nums" }}>{v ? v.toLocaleString("es-CO") : "—"}</Typography>
-                      );
-                      return (
-                        <>
-                          {datos.comparativo.map((row, i) => {
-                            const p = row.pct_ocupacion ?? 0;
-                            const sinCap = row.capacidad_excel === 0;
-                            return (
-                              <React.Fragment key={i}>
-                              <TableRow hover sx={sinCap ? { opacity: 0.6 } : {}}>
-                                <TableCell sx={{ pl: 2.5 }}>
-                                  <Typography sx={{ fontSize: 13, fontWeight: 500 }}>{row.servicio}</Typography>
-                                  {sinCap && <Typography sx={{ fontSize: 10, color: "warning.main" }}>Sin referencia en capacidad instalada</Typography>}
-                                  {row.componentes?.length > 0 && <Typography sx={{ fontSize: 10, color: "text.secondary" }}>Comparten consultorios: un solo denominador para los tres</Typography>}
-                                  {row.unidad === "servicios" && <Typography sx={{ fontSize: 10, color: "text.secondary" }}>Agendado en horas de monitorización</Typography>}
-                                </TableCell>
-                                <TableCell align="center">
-                                  {row.sede ? <Chip label={row.sede} size="small" sx={{ fontSize: 10, fontWeight: 700, height: 20, bgcolor: "#EDE9FB", color: "#6D28D9" }} /> : "—"}
-                                </TableCell>
-                                <TableCell>
-                                  <Chip
-                                    label={(row.unidad ?? 'estudios').toUpperCase()}
-                                    size="small"
-                                    sx={{
-                                      fontSize: 10,
-                                      fontWeight: 700,
-                                      height: 18,
-                                      ...(row.unidad === 'espacios'
-                                        ? { bgcolor: "#EDE9FE", color: "#5B21B6" }
-                                        : row.unidad === 'servicios'
-                                        ? { bgcolor: "#FEE2E2", color: "#991B1B" }
-                                        : { bgcolor: "#DBEAFE", color: "#1E40AF" }),
-                                    }}
-                                  />
-                                </TableCell>
-                                <TableCell align="right">{num(row.diario)}</TableCell>
-                                <TableCell align="right">
-                                  <Tooltip title={row.mensual ? `Denominador mensual: ${row.mensual.toLocaleString("es-CO")} (proporcional a los días del periodo)` : ""}>
-                                    <Typography sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
-                                      {row.capacidad_excel ? row.capacidad_excel.toLocaleString("es-CO") : "—"}
-                                    </Typography>
-                                  </Tooltip>
-                                </TableCell>
-                                <TableCell align="right">
-                                  {(sinCap || row.disponibles === null) ? (
-                                    <Typography sx={{ fontSize: 12, color: "text.disabled" }}>—</Typography>
-                                  ) : (
-                                    <Typography sx={{ fontSize: 13, fontWeight: 600, fontVariantNumeric: "tabular-nums", color: "#0369A1" }}>
-                                      {(row.disponibles ?? 0).toLocaleString("es-CO")}
-                                    </Typography>
-                                  )}
-                                </TableCell>
-                                <TableCell align="right">
-                                  {(row.confirmadas ?? 0) > 0 ? (
-                                    <Chip
-                                      label={(row.confirmadas ?? 0).toLocaleString("es-CO")}
-                                      size="small"
-                                      sx={{ fontSize: 11, fontWeight: 700, height: 20, bgcolor: "#DCFCE7", color: "#166534" }}
-                                    />
-                                  ) : (
-                                    <Typography sx={{ fontSize: 12, color: "text.disabled" }}>—</Typography>
-                                  )}
-                                </TableCell>
-                                <TableCell align="right">
-                                  {(row.canceladas ?? 0) > 0 ? (
-                                    <Chip
-                                      label={(row.canceladas ?? 0).toLocaleString("es-CO")}
-                                      size="small"
-                                      sx={{ fontSize: 11, fontWeight: 700, height: 20, bgcolor: "#FEF3C7", color: "#B45309" }}
-                                    />
-                                  ) : (
-                                    <Typography sx={{ fontSize: 12, color: "text.disabled" }}>—</Typography>
-                                  )}
-                                </TableCell>
-                                <TableCell align="right">
-                                  <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                                    {row.agendados.toLocaleString("es-CO")}
-                                  </Typography>
-                                </TableCell>
-                                <TableCell sx={{ pr: 2.5 }}>
-                                  {sinCap ? (
-                                    <Typography sx={{ fontSize: 11, color: "text.disabled" }}>—</Typography>
-                                  ) : (
-                                    <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                                      <Box sx={{ flex: 1, minWidth: 90 }}>
-                                        <LinearProgress
-                                          variant="determinate"
-                                          value={Math.min(p, 100)}
-                                          color={colorOcupacion(p)}
-                                          sx={{ height: 7, borderRadius: 4, bgcolor: "grey.100" }}
-                                        />
-                                      </Box>
-                                      <Typography sx={{ fontSize: 12, fontWeight: 700, minWidth: 42, fontVariantNumeric: "tabular-nums" }}>
-                                        {p.toFixed(1)}%
-                                      </Typography>
-                                    </Box>
-                                  )}
-                                </TableCell>
-                              </TableRow>
-                              {row.componentes?.map((c) => (
-                                <TableRow key={`${i}-${c.servicio}`} sx={{ bgcolor: "grey.50", "& td": { py: 0.5 } }}>
-                                  <TableCell sx={{ pl: 5 }}><Typography sx={{ fontSize: 12, color: "text.secondary" }}>↳ {c.servicio}</Typography></TableCell>
-                                  <TableCell colSpan={5} />
-                                  <TableCell align="right"><Typography sx={{ fontSize: 12, color: "#166534", fontVariantNumeric: "tabular-nums" }}>{c.confirmadas.toLocaleString("es-CO")}</Typography></TableCell>
-                                  <TableCell align="right"><Typography sx={{ fontSize: 12, color: "#B45309", fontVariantNumeric: "tabular-nums" }}>{c.canceladas.toLocaleString("es-CO")}</Typography></TableCell>
-                                  <TableCell align="right"><Typography sx={{ fontSize: 12, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{c.agendados.toLocaleString("es-CO")}</Typography></TableCell>
-                                  <TableCell />
-                                </TableRow>
-                              ))}
-                              </React.Fragment>
-                            );
-                          })}
-                          {/* Totales */}
-                          <TableRow sx={{ bgcolor: "grey.50", "& td": { borderTop: "2px solid", borderColor: "divider" } }}>
-                            <TableCell sx={{ pl: 2.5 }}>
-                              <Typography sx={{ fontSize: 13, fontWeight: 800 }}>TOTAL</Typography>
-                              <Typography sx={{ fontSize: 10, color: "text.secondary" }}>Estudios y espacios (sin monitorizaciones en horas)</Typography>
-                            </TableCell>
-                            <TableCell />{/* Sede */}
-                            <TableCell />{/* Unidad */}
-                            <TableCell align="right">
-                              <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{totalDia.toLocaleString("es-CO")}</Typography>
-                            </TableCell>
-                            <TableCell align="right">
-                              <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{totalCap.toLocaleString("es-CO")}</Typography>
-                            </TableCell>
-                            <TableCell align="right">
-                              <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "#0369A1" }}>
-                                {totalDisp.toLocaleString("es-CO")}
-                              </Typography>
-                            </TableCell>
-                            <TableCell align="right">
-                              <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "#166534" }}>
-                                {totalConf.toLocaleString("es-CO")}
-                              </Typography>
-                            </TableCell>
-                            <TableCell align="right">
-                              <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums", color: "#B45309" }}>
-                                {totalCanc.toLocaleString("es-CO")}
-                              </Typography>
-                            </TableCell>
-                            <TableCell align="right">
-                              <Typography sx={{ fontSize: 13, fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>
-                                {totalAg.toLocaleString("es-CO")}
-                              </Typography>
-                            </TableCell>
-                            <TableCell sx={{ pr: 2.5 }}>
-                              <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                                <Box sx={{ flex: 1, minWidth: 90 }}>
-                                  <LinearProgress
-                                    variant="determinate"
-                                    value={Math.min(pct(totalAg, totalCap), 100)}
-                                    color={colorOcupacion(pct(totalAg, totalCap))}
-                                    sx={{ height: 8, borderRadius: 4, bgcolor: "grey.200" }}
-                                  />
-                                </Box>
-                                <Typography sx={{ fontSize: 13, fontWeight: 800, minWidth: 42, fontVariantNumeric: "tabular-nums" }}>
-                                  {pct(totalAg, totalCap)}%
-                                </Typography>
-                              </Box>
-                            </TableCell>
-                          </TableRow>
-                        </>
-                      );
-                    })()}
-                    {datos.comparativo.length === 0 && (
-                      <TableRow><TableCell colSpan={10} align="center" sx={{ py: 4, color: "text.secondary" }}>Sin datos</TableCell></TableRow>
-                    )}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+              <ComparativoCapacidad filas={datos.comparativo} />
             </TabPanel>
 
             {/* Tab 1 — Médicos */}
