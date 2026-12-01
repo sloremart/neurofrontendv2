@@ -28,11 +28,24 @@ interface Linea {
   tipo: "SERVICIO" | "AGENDA"; por_horas: boolean; valor_glosa: number | null; valor_glosado: number;
   bloques: { inicio: string; fin: string; horas: number }[] | null;
   cod_medico?: number | null; cod_medico_zeus?: number | null; medico_agenda?: string;
+  resultado?: ResultadoLinea;
 }
+interface ResultadoLinea {
+  estado: "OK" | "OTRO" | "PENDIENTE" | "SIN_LEER" | "SIN_MEDICO" | "NO_APLICA";
+  firma?: string; leido?: string; clave?: string; decision?: string; cod_medico_resultado?: number | null;
+}
+// ¿El médico al que se le paga firma el resultado cargado en GE de la admisión?
+const RESULTADO_LINEA: Record<string, { texto: string; color: [string, string] }> = {
+  OK: { texto: "Firma el resultado", color: ["#dcfce7", "#166534"] },
+  OTRO: { texto: "Lo firma otro médico", color: ["#fee2e2", "#991b1b"] },
+  SIN_MEDICO: { texto: "Médico no identificado", color: ["#fef3c7", "#92400e"] },
+  SIN_LEER: { texto: "Resultado sin leer", color: ["#e0e7ff", "#3730a3"] },
+  PENDIENTE: { texto: "Pendiente de resultado", color: ["#f1f5f9", "#475569"] },
+};
 interface Detalle {
   periodo: string; cod_medico: number; medico: string; especialidad: string; cerrada: boolean;
   cerrada_por: string; lineas: Linea[]; tiene_formato_fisiatria: boolean;
-  por_horas: boolean; valor_hora: number | null;
+  por_horas: boolean; valor_hora: number | null; leyendo_resultados?: boolean;
 }
 interface Hallazgo {
   clave: string; tipo: string; fecha: string | null; paciente: string; documento: string; cups: string;
@@ -293,6 +306,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
   const [sel, setSel] = useState<Set<number>>(new Set());
   const [editando, setEditando] = useState<Linea | null>(null);
   const [plegadas, setPlegadas] = useState<Set<string>>(new Set());   // categorías ocultas en el detalle
+  const [resultadoF, setResultadoF] = useState("Todos");
 
   const cargar = useCallback(async () => {
     setCargando(true); setError("");
@@ -306,12 +320,37 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
     }
   }, [periodo, codMedico]);
   useEffect(() => { cargar(); }, [cargar]);
+  // Mientras se leen los resultados del médico, se recarga cada 20 segundos
+  useEffect(() => {
+    if (!det?.leyendo_resultados) return;
+    const t = setTimeout(cargar, 20000);
+    return () => clearTimeout(t);
+  }, [det, cargar]);
+
+  const leerResultados = async () => {
+    setError("");
+    try {
+      await axios.post(`${API}/resultados-medico/leer/`, { periodo, cod_medico: codMedico }, auth());
+      await cargar();
+    } catch (e) {
+      setError(errorDe(e, "No se pudo iniciar la lectura de resultados"));
+    }
+  };
+  const resolverResultado = async (clave: string, decision: string) => {
+    try {
+      await axios.post(`${API}/lumier/resolver/`, { periodo, clave, decision }, auth());
+      await cargar();
+    } catch (e) {
+      setError(errorDe(e, "No se pudo guardar"));
+    }
+  };
 
   const lineas = useMemo(() => (det?.lineas || []).filter(l =>
     (estadoF === "Todos" || l.estado === estadoF) &&
+    (resultadoF === "Todos" || (l.resultado?.estado || "NO_APLICA") === resultadoF) &&
     (!soloAlertas || l.alertas.length > 0) &&
     (!buscar || `${l.paciente} ${l.documento} ${l.cups} ${l.descripcion} ${l.contrato} ${l.estudio}`.toLowerCase().includes(buscar.toLowerCase()))
-  ), [det, estadoF, soloAlertas, buscar]);
+  ), [det, estadoF, resultadoF, soloAlertas, buscar]);
 
   const guardar = async (ids: number[], cambios: Record<string, any>) => {
     // Foto de cada línea (lo que se ve en pantalla) para los indicadores
@@ -377,6 +416,33 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
     if (!window.confirm(`¿Marcar OK las ${pendientesIds.length} líneas pendientes de este médico? Las glosas ya registradas no cambian.`)) return;
     await guardar(pendientesIds, { estado: "OK" });
   };
+  const celdaResultado = (l: Linea) => {
+    const r = l.resultado;
+    if (!r || r.estado === "NO_APLICA") return <span style={{ color: "#cbd5e1" }}>—</span>;
+    const info = RESULTADO_LINEA[r.estado];
+    return (
+      <div>
+        <Chip texto={r.decision ? `${info.texto} · ${DECISION_TEXTO[r.decision] || r.decision}` : info.texto}
+          color={r.decision ? ["#f1f5f9", "#475569"] : info.color} />
+        {r.firma && r.estado !== "OK" && <div style={{ fontSize: 11, color: "#0f766e", marginTop: 3 }}>Firma: {r.firma}</div>}
+        {r.estado === "SIN_MEDICO" && r.leido && <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 3 }}>Leído: {r.leido}</div>}
+        {!bloqueada && r.clave && (
+          <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
+            {r.decision ? (
+              <button style={btnSmall("#94a3b8")} onClick={() => resolverResultado(r.clave!, "")}>Deshacer</button>
+            ) : r.estado === "OTRO" ? <>
+              {r.cod_medico_resultado && <button style={btnSmall("#0f766e")} title="Pasa la línea a la auditoría del médico que firma"
+                onClick={() => resolverResultado(r.clave!, "RESULTADO")}>Pagar al del resultado</button>}
+              <button style={btnSmall("#1e40af")} onClick={() => resolverResultado(r.clave!, "ZEUS")}>Dejar aquí</button>
+            </> : (
+              <button style={btnSmall("#16a34a")} onClick={() => resolverResultado(r.clave!, "REVISADO")}>Revisado</button>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  };
+  const conteoResultado = (e: string) => det.lineas.filter(l => l.resultado?.estado === e).length;
   const fila = (l: Linea) => (
     <tr key={l.sis_deta_id} style={{ borderBottom: "1px solid #f1f5f9", background: l.estado === "GLOSA" ? "#fff7f7" : l.por_horas ? "#fafafa" : undefined }}>
       <td style={td}>
@@ -435,6 +501,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
         <Chip texto={l.estado === "PENDIENTE" ? "Pendiente" : l.estado === "OK" ? "OK" : (l.valor_glosa != null ? "Glosa parcial" : "Glosa")} color={ESTADO_COLOR[l.estado]} />
         {l.auditado_por && <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>{l.auditado_por}</div>}
       </td>
+      <td style={{ ...td, minWidth: 150, maxWidth: 220 }}>{celdaResultado(l)}</td>
       <td style={{ ...td, whiteSpace: "nowrap" }}>
         {!bloqueada && (
           <>
@@ -457,7 +524,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
               setSel(n);
             }} />}
           </th>
-          {["Fecha", "Paciente", "Servicio", "Cant.", "Contrato", "Facturado", "Tarifa", "Honorario", "Estado", ""].map(t => <th key={t} style={th}>{t}</th>)}
+          {["Fecha", "Paciente", "Servicio", "Cant.", "Contrato", "Facturado", "Tarifa", "Honorario", "Estado", "Resultado", ""].map(t => <th key={t} style={th}>{t}</th>)}
         </tr>
       </thead>
     );
@@ -472,6 +539,11 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
           <div style={{ fontSize: 12, color: "#64748b" }}>{det.especialidad} · {nombreMes(periodo)}</div>
         </div>
         <div style={{ flex: 1 }} />
+        <button onClick={leerResultados} disabled={det.leyendo_resultados || conteoResultado("SIN_LEER") === 0}
+          style={{ ...btnStyle("#0f766e"), opacity: det.leyendo_resultados || conteoResultado("SIN_LEER") === 0 ? 0.6 : 1 }}
+          title="Lee quién firma los resultados de este médico que aún no se han leído (los ya leídos no se vuelven a leer)">
+          {det.leyendo_resultados ? "Leyendo resultados…" : `Leer resultados (${conteoResultado("SIN_LEER")})`}
+        </button>
         <button onClick={onVerLumier} style={btnStyle("#b91c1c")}>Hallazgos Lumier del médico</button>
         <button onClick={() => exportar("general")} style={btnStyle("#0f766e")}>Exportar formato</button>
         {det.tiene_formato_fisiatria && <button onClick={() => exportar("fisiatria")} style={btnStyle("#0f766e")}>Formato Fisiatría</button>}
@@ -489,6 +561,12 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
         <Kpi valor={String(det.lineas.length)} texto="Líneas" fondo="#f8fafc" color="#1e293b" />
         <Kpi valor={String(pend)} texto="Pendientes" fondo="#fef3c7" color="#92400e" />
         <Kpi valor={fmt(glosado)} texto="Glosado" fondo="#fee2e2" color="#991b1b" />
+        {(["OK", "OTRO", "PENDIENTE", "SIN_LEER"] as const).filter(e => e !== "SIN_LEER" || conteoResultado(e) > 0).map(e => (
+          <div key={e} onClick={() => setResultadoF(resultadoF === e ? "Todos" : e)} title="Filtrar por resultado"
+            style={{ cursor: "pointer", outline: resultadoF === e ? "2px solid #6d28d9" : "none", borderRadius: 10 }}>
+            <Kpi valor={String(conteoResultado(e))} texto={RESULTADO_LINEA[e].texto} fondo={RESULTADO_LINEA[e].color[0]} color={RESULTADO_LINEA[e].color[1]} />
+          </div>
+        ))}
         {det.por_horas && <Kpi valor={`${horasMes} h`} texto={`Agenda × ${fmt(det.valor_hora)} la hora`} fondo="#e0f2fe" color="#075985" />}
         <div style={{ flex: 1 }} />
         <Filtro etiqueta="Buscar">
@@ -497,6 +575,12 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
         <Filtro etiqueta="Estado" flex="0 1 150px">
           <select value={estadoF} onChange={e => setEstadoF(e.target.value)} style={selectStyle}>
             {["Todos", "PENDIENTE", "OK", "GLOSA"].map(o => <option key={o} value={o}>{o === "Todos" ? "Todos" : o === "PENDIENTE" ? "Pendiente" : o === "OK" ? "OK" : "Glosa"}</option>)}
+          </select>
+        </Filtro>
+        <Filtro etiqueta="Resultado" flex="0 1 190px">
+          <select value={resultadoF} onChange={e => setResultadoF(e.target.value)} style={selectStyle}>
+            <option value="Todos">Todos</option>
+            {Object.entries(RESULTADO_LINEA).map(([k, v]) => <option key={k} value={k}>{v.texto}</option>)}
           </select>
         </Filtro>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#475569", paddingBottom: 8 }}>
@@ -535,7 +619,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
               {encabezadoTabla(agenda)}
               <tbody>
                 {agenda.map(fila)}
-                {!agenda.length && <tr><td colSpan={11} style={{ ...td, textAlign: "center", color: "#94a3b8" }}>Sin agenda en Zeus para este mes</td></tr>}
+                {!agenda.length && <tr><td colSpan={12} style={{ ...td, textAlign: "center", color: "#94a3b8" }}>Sin agenda en Zeus para este mes</td></tr>}
               </tbody>
             </table>
           </div>
@@ -559,7 +643,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
                         setSel(n);
                       }} />}
                     </td>
-                    <td colSpan={10} style={{ ...td, padding: "8px 12px" }}>
+                    <td colSpan={11} style={{ ...td, padding: "8px 12px" }}>
                       <button
                         onClick={() => { const n = new Set(plegadas); plegada ? n.delete(cat) : n.add(cat); setPlegadas(n); }}
                         aria-expanded={!plegada}
@@ -580,7 +664,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
                 </React.Fragment>
               );
             }) : servicios.map(fila)}
-            {!servicios.length && <tr><td colSpan={11} style={{ ...td, textAlign: "center", color: "#94a3b8" }}>Sin líneas con estos filtros</td></tr>}
+            {!servicios.length && <tr><td colSpan={12} style={{ ...td, textAlign: "center", color: "#94a3b8" }}>Sin líneas con estos filtros</td></tr>}
           </tbody>
         </table>
       </div>
