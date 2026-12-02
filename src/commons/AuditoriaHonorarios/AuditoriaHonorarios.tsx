@@ -28,11 +28,13 @@ interface Linea {
   tipo: "SERVICIO" | "AGENDA"; por_horas: boolean; valor_glosa: number | null; valor_glosado: number;
   bloques: { inicio: string; fin: string; horas: number }[] | null;
   cod_medico?: number | null; cod_medico_zeus?: number | null; medico_agenda?: string;
+  reasignado_por?: string; medico_resultado?: string;
   resultado?: ResultadoLinea;
 }
 interface ResultadoLinea {
   estado: "OK" | "OTRO" | "PENDIENTE" | "SIN_LEER" | "SIN_MEDICO" | "NO_APLICA";
   firma?: string; leido?: string; clave?: string; decision?: string; cod_medico_resultado?: number | null;
+  automatico?: boolean;
 }
 // ¿El médico al que se le paga firma el resultado cargado en GE de la admisión?
 const RESULTADO_LINEA: Record<string, { texto: string; color: [string, string] }> = {
@@ -422,13 +424,16 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
     const info = RESULTADO_LINEA[r.estado];
     return (
       <div>
-        <Chip texto={r.decision ? `${info.texto} · ${DECISION_TEXTO[r.decision] || r.decision}` : info.texto}
+        <Chip texto={r.decision ? `${info.texto} · ${DECISION_TEXTO[r.decision] || r.decision}${r.automatico ? " (automático)" : ""}` : info.texto}
           color={r.decision ? ["#f1f5f9", "#475569"] : info.color} />
         {r.firma && r.estado !== "OK" && <div style={{ fontSize: 11, color: "#0f766e", marginTop: 3 }}>Firma: {r.firma}</div>}
         {r.estado === "SIN_MEDICO" && r.leido && <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 3 }}>Leído: {r.leido}</div>}
         {!bloqueada && r.clave && (
           <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {r.decision ? (
+            {r.automatico ? (
+              <button style={btnSmall("#1e40af")} title="Devuelve la línea al médico agendado en Zeus"
+                onClick={() => resolverResultado(r.clave!, "ZEUS")}>Dejar a Zeus</button>
+            ) : r.decision ? (
               <button style={btnSmall("#94a3b8")} onClick={() => resolverResultado(r.clave!, "")}>Deshacer</button>
             ) : r.estado === "OTRO" ? <>
               {r.cod_medico_resultado && <button style={btnSmall("#0f766e")} title="Pasa la línea a la auditoría del médico que firma"
@@ -471,7 +476,9 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
           <div><b>{l.cups}</b> {l.descripcion}</div>
           {l.medico_agenda && (
             <div style={{ marginTop: 4 }}>
-              <Chip texto={`Leído en Lumier${l.lumier ? ` por ${l.lumier.profesional}` : ""} · en la agenda de Zeus: ${l.medico_agenda}`} color={["#e0f2fe", "#075985"]} />
+              <Chip texto={l.reasignado_por === "RESULTADO"
+                ? `Firma el resultado: ${l.medico_resultado} · agendado en Zeus a: ${l.medico_agenda}`
+                : `Leído en Lumier${l.lumier ? ` por ${l.lumier.profesional}` : ""} · en la agenda de Zeus: ${l.medico_agenda}`} color={["#e0f2fe", "#075985"]} />
             </div>
           )}
           {l.alertas.length > 0 && (
@@ -1665,6 +1672,7 @@ interface HallazgoResultado {
   paciente: string; documento: string; cups: string; examen: string; medico_zeus: string;
   medico_pagado: string; cod_medico_pagado: number | null; medico_resultado: string;
   cod_medico_resultado: number | null; leido: string; decision: string; nota: string; validado_por: string;
+  automatico?: boolean;
 }
 const TIPO_RESULTADO: Record<string, { texto: string; color: [string, string] }> = {
   MEDICO_RESULTADO:     { texto: "Médico diferente al del resultado", color: ["#fee2e2", "#991b1b"] },
@@ -1774,7 +1782,7 @@ function MedicoResultado({ periodo, onCambio }: { periodo: string; onCambio: () 
       </div>
       <p style={{ fontSize: 12, color: "#64748b", margin: "0 0 10px" }}>
         Se lee quién firma el resultado cargado en GE de cada admisión (del texto del PDF o, si está escaneado, con la IA) y se compara con el médico al que se le paga la línea.
-        La sedación no se valida. "Pagar al del resultado" pasa la línea a la auditoría de ese médico.
+        La sedación no se valida. Si lo firma otro médico, la línea pasa sola a la auditoría de quien firma (con la observación de a quién estaba agendada); "Dejar a Zeus" la devuelve.
       </p>
       <div style={tablaWrap}>
         <table style={tabla}>
@@ -1796,10 +1804,12 @@ function MedicoResultado({ periodo, onCambio }: { periodo: string; onCambio: () 
                 <td style={{ ...td, minWidth: 250 }}>
                   {h.decision ? (
                     <div>
-                      <Chip texto={DECISION_TEXTO[h.decision] || h.decision} color={["#dcfce7", "#166534"]} />
+                      <Chip texto={(DECISION_TEXTO[h.decision] || h.decision) + (h.automatico ? " (automático)" : "")} color={["#dcfce7", "#166534"]} />
                       {h.nota && <div style={{ fontSize: 11, color: "#475569", marginTop: 3 }}>{h.nota}</div>}
                       <div style={{ fontSize: 10, color: "#94a3b8", marginTop: 2 }}>{h.validado_por}
-                        <button style={{ ...btnSmall("#94a3b8"), marginLeft: 6 }} onClick={() => resolver(h, "")}>Deshacer</button>
+                        {h.automatico
+                          ? <button style={{ ...btnSmall("#1e40af"), marginLeft: 6 }} onClick={() => resolver(h, "ZEUS")}>Dejar a Zeus</button>
+                          : <button style={{ ...btnSmall("#94a3b8"), marginLeft: 6 }} onClick={() => resolver(h, "")}>Deshacer</button>}
                       </div>
                     </div>
                   ) : (
