@@ -47,7 +47,7 @@ const RESULTADO_LINEA: Record<string, { texto: string; color: [string, string] }
 interface Detalle {
   periodo: string; cod_medico: number; medico: string; especialidad: string; cerrada: boolean;
   cerrada_por: string; lineas: Linea[]; tiene_formato_fisiatria: boolean;
-  por_horas: boolean; valor_hora: number | null; leyendo_resultados?: boolean;
+  por_horas: boolean; valor_hora: number | null; leyendo_resultados?: boolean; tiene_lumier?: boolean;
 }
 interface Hallazgo {
   clave: string; tipo: string; fecha: string | null; paciente: string; documento: string; cups: string;
@@ -104,6 +104,8 @@ export function AuditoriaHonorarios() {
   const [error, setError] = useState("");
   const [aviso, setAviso] = useState("");
   const [medicoSel, setMedicoSel] = useState<number | null>(null);
+  // El médico abierto se maneja en Lumier (imágenes): solo entonces se muestra "Cargar informe de Lumier"
+  const [medicoLumierSel, setMedicoLumierSel] = useState(false);
   const [medicoLumier, setMedicoLumier] = useState<string>("Todos");
   const lumierInput = useRef<HTMLInputElement>(null);
 
@@ -174,7 +176,7 @@ export function AuditoriaHonorarios() {
               <input type="month" value={periodo} onChange={e => { setPeriodo(e.target.value); setMedicoSel(null); }} style={inputStyle} />
             </Filtro>
             <div style={{ flex: 1 }} />
-            {vista !== "errores_resultados" && vista !== "medico_resultado" && <>
+            {vista !== "errores_resultados" && vista !== "medico_resultado" && (medicoSel === null || medicoLumierSel) && <>
             <input ref={lumierInput} type="file" accept=".xlsx,.xls" style={{ display: "none" }}
               onChange={e => e.target.files?.[0] && subirLumier(e.target.files[0])} />
             <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 3 }}>
@@ -197,8 +199,8 @@ export function AuditoriaHonorarios() {
             onAbrir={setMedicoSel} onVerLumier={() => setVista("lumier")} />
         )}
         {vista === "medicos" && medicoSel !== null && (
-          <DetalleMedico periodo={periodo} codMedico={medicoSel}
-            onVolver={() => { setMedicoSel(null); cargarResumen(); }}
+          <DetalleMedico periodo={periodo} codMedico={medicoSel} onLumier={setMedicoLumierSel}
+            onVolver={() => { setMedicoSel(null); setMedicoLumierSel(false); cargarResumen(); }}
             onVerLumier={() => { setMedicoLumier(String(medicoSel)); setMedicoSel(null); setVista("lumier"); }} />
         )}
         {vista === "lumier" && <HallazgosLumier periodo={periodo} onCambio={cargarResumen}
@@ -296,8 +298,9 @@ const CATEGORIAS = ["CONSULTAS", "RADIOGRAFÍA (RX)", "TOMOGRAFÍA (TAC)", "RESO
   "MAMOGRAFÍA", "PET-CT", "OTRAS IMÁGENES", "PROCEDIMIENTOS", "BLOQUEOS", "ESTUDIOS DEL SUEÑO"];
 const ordenCategoria = (c: string) => { const i = CATEGORIAS.indexOf(c); return i < 0 ? 99 : i; };
 
-function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
+function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: {
   periodo: string; codMedico: number; onVolver: () => void; onVerLumier: () => void;
+  onLumier?: (tiene: boolean) => void;
 }) {
   const [det, setDet] = useState<Detalle | null>(null);
   const [cargando, setCargando] = useState(false);
@@ -315,12 +318,13 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
     try {
       const { data } = await axios.get(`${API}/medico/${codMedico}/`, { ...auth(), params: { periodo } });
       setDet(data); setSel(new Set());
+      onLumier?.(!!data.tiene_lumier);
     } catch (e) {
       setError(errorDe(e, "No se pudieron cargar las líneas"));
     } finally {
       setCargando(false);
     }
-  }, [periodo, codMedico]);
+  }, [periodo, codMedico, onLumier]);
   useEffect(() => { cargar(); }, [cargar]);
   // Mientras se leen los resultados del médico, se recarga cada 20 segundos
   useEffect(() => {
@@ -551,7 +555,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier }: {
           title="Lee quién firma los resultados de este médico que aún no se han leído (los ya leídos no se vuelven a leer)">
           {det.leyendo_resultados ? "Leyendo resultados…" : `Leer resultados (${conteoResultado("SIN_LEER")})`}
         </button>
-        <button onClick={onVerLumier} style={btnStyle("#b91c1c")}>Hallazgos Lumier del médico</button>
+        {det.tiene_lumier && <button onClick={onVerLumier} style={btnStyle("#b91c1c")}>Hallazgos Lumier del médico</button>}
         <button onClick={() => exportar("general")} style={btnStyle("#0f766e")}>Exportar formato</button>
         {det.tiene_formato_fisiatria && <button onClick={() => exportar("fisiatria")} style={btnStyle("#0f766e")}>Formato Fisiatría</button>}
         {bloqueada
