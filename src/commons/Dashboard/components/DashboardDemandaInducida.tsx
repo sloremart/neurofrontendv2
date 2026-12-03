@@ -234,6 +234,7 @@ const DashboardDemandaInducida: React.FC = () => {
   const [pagina, setPagina]   = useState(1);
   const [filtroCategoria, setFiltroCategoria] = useState<string | null>(null);  // "imagenes"|"neuro"|"fisi"|"otro"
   const [filtroFamilia, setFiltroFamilia]     = useState<string | null>(null);  // sub-especialidad exacta
+  const [filtroEntidad, setFiltroEntidad]     = useState("");  // entidad exacta ("" = todas)
 
   const hoy = new Date();
   const hoyStr = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
@@ -511,6 +512,7 @@ const DashboardDemandaInducida: React.FC = () => {
         const q = busqueda.toLowerCase();
         if (!(r.Paciente + r.Entidad + r.Medico + r.Orden + r.Documento + r.Cups).toLowerCase().includes(q)) return false;
       }
+      if (filtroEntidad && (r.Entidad || "").trim() !== filtroEntidad) return false;
       if (filtroCategoria) {
         if (categorizarOrden(r.Orden) !== filtroCategoria) return false;
       }
@@ -519,7 +521,7 @@ const DashboardDemandaInducida: React.FC = () => {
       }
       return true;
     });
-  }, [data, fechaDesde, fechaHasta, busqueda, filtroCategoria, filtroFamilia, autState]);
+  }, [data, fechaDesde, fechaHasta, busqueda, filtroEntidad, filtroCategoria, filtroFamilia, autState]);
 
   // Para stats usamos los datos SIN filtro de categoría/familia (para mostrar totales reales)
   const dataSinFiltroCategoria = useMemo(() => {
@@ -531,9 +533,22 @@ const DashboardDemandaInducida: React.FC = () => {
         const q = busqueda.toLowerCase();
         if (!(r.Paciente + r.Entidad + r.Medico + r.Orden + r.Documento + r.Cups).toLowerCase().includes(q)) return false;
       }
+      if (filtroEntidad && (r.Entidad || "").trim() !== filtroEntidad) return false;
       return true;
     });
-  }, [data, fechaDesde, fechaHasta, busqueda]);
+  }, [data, fechaDesde, fechaHasta, busqueda, filtroEntidad]);
+
+  // Entidades disponibles en el rango de fechas (para el filtro)
+  const entidades = useMemo(() => {
+    const conteo: Record<string, number> = {};
+    data.forEach(r => {
+      const f = r.Fecha.split(" ")[0];
+      if ((fechaDesde && f < fechaDesde) || (fechaHasta && f > fechaHasta)) return;
+      const e = (r.Entidad || "").trim();
+      if (e) conteo[e] = (conteo[e] || 0) + 1;
+    });
+    return Object.entries(conteo).sort((a, b) => a[0].localeCompare(b[0], "es"));
+  }, [data, fechaDesde, fechaHasta]);
 
   const stats = useMemo(() => {
     let imagenes = 0, neuro = 0, fisi = 0, otro = 0, lastDate = "";
@@ -570,7 +585,7 @@ const DashboardDemandaInducida: React.FC = () => {
     if (filasPagina.length > 0) encolarValidaciones(filasPagina);
   }, [filasPagina, encolarValidaciones]);
 
-  const limpiarFiltro = () => { setFechaDesde(hace30Str); setFechaHasta(hoyStr); setBusqueda(""); setPagina(1); setFiltroCategoria(null); setFiltroFamilia(null); };
+  const limpiarFiltro = () => { setFechaDesde(hace30Str); setFechaHasta(hoyStr); setBusqueda(""); setFiltroEntidad(""); setPagina(1); setFiltroCategoria(null); setFiltroFamilia(null); };
 
   const toggleCategoria = (cat: string) => {
     if (filtroCategoria === cat) { setFiltroCategoria(null); setFiltroFamilia(null); }
@@ -636,6 +651,13 @@ const DashboardDemandaInducida: React.FC = () => {
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: "0.8rem" }}>
             <input type="text" placeholder="Buscar..." value={busqueda} onChange={e => { setBusqueda(e.target.value); setPagina(1); }}
               style={{ border: "1px solid #D1D5DB", borderRadius: 8, padding: "4px 10px", fontSize: "0.78rem", height: 28, width: 140 }} />
+            <select value={filtroEntidad} onChange={e => { setFiltroEntidad(e.target.value); setPagina(1); }}
+              title="Filtrar por entidad"
+              style={{ border: "1px solid #D1D5DB", borderRadius: 8, padding: "2px 6px", fontSize: "0.75rem", height: 28, maxWidth: 220, background: filtroEntidad ? "#EDE9FE" : "#fff" }}>
+              <option value="">Todas las entidades</option>
+              {entidades.map(([e, n]) => <option key={e} value={e}>{e} ({n})</option>)}
+              {filtroEntidad && !entidades.some(([e]) => e === filtroEntidad) && <option value={filtroEntidad}>{filtroEntidad} (0)</option>}
+            </select>
             <span style={{ color: "#6B7280", fontWeight: 600 }}>Desde:</span>
             <input type="date" value={fechaDesde} onChange={e => { setFechaDesde(e.target.value); setPagina(1); }}
               style={{ border: "1px solid #D1D5DB", borderRadius: 8, padding: "2px 6px", fontSize: "0.78rem", height: 28, width: 128 }} />
@@ -841,7 +863,14 @@ const DashboardDemandaInducida: React.FC = () => {
                             </>
                           ) : (
                             <>
-                              <span style={{ background: "#FEF3C7", color: "#92400E", borderRadius: 9999, padding: "2px 8px", fontSize: "0.6rem", fontWeight: 600 }}>Sin Cita</span>
+                              {(gestionLocal[r.Id] ?? r.GestionLlamada) === "AGENDO_CITA" ? (
+                                <span title={`No hay cita en SIESA para el CUPS ${r.Cups} de este paciente`}
+                                  style={{ background: "#FEE2E2", color: "#B91C1C", borderRadius: 9999, padding: "2px 8px", fontSize: "0.58rem", fontWeight: 700, lineHeight: 1.3 }}>
+                                  ⚠ Sin cita en SIESA para este procedimiento
+                                </span>
+                              ) : (
+                                <span style={{ background: "#FEF3C7", color: "#92400E", borderRadius: 9999, padding: "2px 8px", fontSize: "0.6rem", fontWeight: 600 }}>Sin Cita</span>
+                              )}
                               {valEstado === "AUTORIZADO" && (
                                 <span style={{ background: "#ECFDF5", color: "#059669", borderRadius: 9999, padding: "1px 6px", fontSize: "0.55rem", fontWeight: 600 }}>Aut. EPS ✓</span>
                               )}
