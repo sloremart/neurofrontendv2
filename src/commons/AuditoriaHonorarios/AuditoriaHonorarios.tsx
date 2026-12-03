@@ -34,6 +34,7 @@ interface Linea {
 interface ResultadoLinea {
   estado: "OK" | "OTRO" | "PENDIENTE" | "SIN_LEER" | "SIN_MEDICO" | "NO_APLICA";
   firma?: string; leido?: string; clave?: string; decision?: string; cod_medico_resultado?: number | null;
+  cantidad_resultado?: number; cantidad_sin_leer?: boolean;
   automatico?: boolean;
 }
 // ¿El médico al que se le paga firma el resultado cargado en GE de la admisión?
@@ -432,6 +433,10 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
           color={r.decision ? ["#f1f5f9", "#475569"] : info.color} />
         {r.firma && r.estado !== "OK" && <div style={{ fontSize: 11, color: "#0f766e", marginTop: 3 }}>Firma: {r.firma}</div>}
         {r.estado === "SIN_MEDICO" && r.leido && <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 3 }}>Leído: {r.leido}</div>}
+        {r.cantidad_resultado != null && <div style={{ marginTop: 4 }}>
+          <Chip texto={`El resultado trae ${r.cantidad_resultado} (facturado ${l.cantidad})`} color={["#fee2e2", "#991b1b"]} />
+        </div>}
+        {r.cantidad_sin_leer && <div style={{ fontSize: 11, color: "#3730a3", marginTop: 3 }}>Falta contar la cantidad del resultado</div>}
         {!bloqueada && r.clave && (
           <div style={{ marginTop: 4, display: "flex", gap: 4, flexWrap: "wrap" }}>
             {r.automatico ? (
@@ -452,6 +457,8 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
     );
   };
   const conteoResultado = (e: string) => det.lineas.filter(l => l.resultado?.estado === e).length;
+  // Por leer: resultados sin leer el médico, o de electrodiagnóstico sin contar nervios / extremidades
+  const porLeer = det.lineas.filter(l => l.resultado?.estado === "SIN_LEER" || l.resultado?.cantidad_sin_leer).length;
   const fila = (l: Linea) => (
     <tr key={l.sis_deta_id} style={{ borderBottom: "1px solid #f1f5f9", background: l.estado === "GLOSA" ? "#fff7f7" : l.por_horas ? "#fafafa" : undefined }}>
       <td style={td}>
@@ -550,10 +557,10 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
           <div style={{ fontSize: 12, color: "#64748b" }}>{det.especialidad} · {nombreMes(periodo)}</div>
         </div>
         <div style={{ flex: 1 }} />
-        <button onClick={leerResultados} disabled={det.leyendo_resultados || conteoResultado("SIN_LEER") === 0}
-          style={{ ...btnStyle("#0f766e"), opacity: det.leyendo_resultados || conteoResultado("SIN_LEER") === 0 ? 0.6 : 1 }}
+        <button onClick={leerResultados} disabled={det.leyendo_resultados || porLeer === 0}
+          style={{ ...btnStyle("#0f766e"), opacity: det.leyendo_resultados || porLeer === 0 ? 0.6 : 1 }}
           title="Lee quién firma los resultados de este médico que aún no se han leído (los ya leídos no se vuelven a leer)">
-          {det.leyendo_resultados ? "Leyendo resultados…" : `Leer resultados (${conteoResultado("SIN_LEER")})`}
+          {det.leyendo_resultados ? "Leyendo resultados…" : `Leer resultados (${porLeer})`}
         </button>
         {det.tiene_lumier && <button onClick={onVerLumier} style={btnStyle("#b91c1c")}>Hallazgos Lumier del médico</button>}
         <button onClick={() => exportar("general")} style={btnStyle("#0f766e")}>Exportar formato</button>
@@ -1377,6 +1384,7 @@ interface ErroresDatos {
 // Colores fijos por categoría (orden categórico validado; el color sigue a la categoría, no al puesto)
 const COLOR_ERROR: Record<string, string> = {
   ESTUDIO: "#2a78d6", NOMBRE: "#eb6834", LATERALIDAD: "#1baf7a", DATOS: "#eda100", OTRO: "#e87ba4",
+  CANTIDAD: "#7c5cd6", SIN_RESULTADO: "#64748b",
 };
 const ESTADO_ERROR: Record<string, { texto: string; color: [string, string] }> = {
   PENDIENTE: { texto: "Pendiente", color: ["#fee2e2", "#991b1b"] },
@@ -1422,9 +1430,10 @@ function ErroresResultados({ periodo }: { periodo: string }) {
   return (
     <>
       <div style={{ fontSize: 13, color: "#475569", marginBottom: 12 }}>
-        Errores de lo que escribió el médico en el resultado, detectados por la revisión de resultados en las admisiones
-        de {nombreMes(periodo)}. Cuentan también los ya corregidos. No incluye resultados sin cargar, documentos de otro
-        paciente (error de cargue) ni datos que estaban mal en Zeus.
+        Errores en los resultados de las admisiones de {nombreMes(periodo)}: lo que escribió el médico (revisión de
+        resultados), resultados sin cargar en GE (no aplica a consultas, sedación ni particulares) y electrodiagnóstico
+        cuyo resultado trae menos nervios o extremidades que lo facturado. Cuentan también los ya corregidos. No incluye
+        documentos de otro paciente (error de cargue) ni datos que estaban mal en Zeus.
       </div>
       <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
         <Kpi valor={total.toLocaleString("es-CO")} texto="Errores en resultados" fondo="#fee2e2" color="#991b1b" />
