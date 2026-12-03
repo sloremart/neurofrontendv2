@@ -76,6 +76,8 @@ const MENU: MenuGroup[] = [
     group: 'Dashboard',
     items: [
       { label: 'Facturación',          path: '/dashboard',               icon: <BarChartIcon />,      roles: ['Administrativo', 'AdministrativoGerencia', 'Sistemas', 'Financiera'] },
+      { label: 'Gestión facturación',  path: '/gestion_facturacion',     icon: <AssignmentTurnedInIcon />, roles: ['Administrativo', 'AdministrativoGerencia', 'Sistemas', 'Financiera', 'GerenciaCM'] },
+      { label: 'Estado de cartera',    path: '/estado_cartera',         icon: <AccountBalanceWalletIcon />, roles: ['Administrativo', 'AdministrativoGerencia', 'Sistemas', 'Financiera'] },
       { label: 'Agendamiento',         path: '/dashboard_agendamiento',  icon: <CalendarMonthIcon />, roles: ['Administrativo', 'AdministrativoGerencia', 'Sistemas', 'Financiera', 'GerenciaCM'] },
     ],
   },

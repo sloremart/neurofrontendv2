@@ -34,6 +34,7 @@ import DashboardProduccion from '../commons/Dashboard/components/DashboardProduc
 import DashboardResultados from '../commons/Dashboard/components/DashboardResultados.tsx';
 import DashboardDemandaInducida from '../commons/Dashboard/components/DashboardDemandaInducida.tsx';
 import DashboardCapacidadInstalada from '../commons/Dashboard/components/DashboardCapacidadInstalada.tsx';
+import DashboardEstadoCartera from '../commons/Dashboard/components/DashboardEstadoCartera.tsx';
 import InformeTotalFacturacion from '../commons/Auditoria/screen/InformeTotalFac.tsx';
 
 // Evaluación
@@ -121,6 +122,7 @@ export const AppRouter: React.FC = () => {
           <Route path="/dashboard_produccion"  element={<DashboardProduccion />} />
           <Route path="/dashboard_resultados"  element={<DashboardResultados />} />
           <Route path="/capacidad_instalada"   element={<DashboardCapacidadInstalada />} />
+          <Route path="/estado_cartera"        element={<DashboardEstadoCartera />} />
           <Route path="/informe_fact"          element={<InformeTotalFacturacion />} />
           <Route path="/gestion_facturacion"   element={<GestionFacturacion />} />
           <Route path="/auditoria_honorarios"  element={<AuditoriaHonorarios />} />
