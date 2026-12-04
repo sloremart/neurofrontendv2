@@ -22,8 +22,6 @@ import DonutSmallIcon from '@mui/icons-material/DonutSmall';
 import SpeedIcon from '@mui/icons-material/Speed';
 import SavingsIcon from '@mui/icons-material/Savings';
 import SummarizeIcon from '@mui/icons-material/Summarize';
-import WorkspacePremiumIcon from '@mui/icons-material/WorkspacePremium';
-import PersonOutlineIcon from '@mui/icons-material/PersonOutline';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import MenuIcon from '@mui/icons-material/Menu';
 import LogoutIcon from '@mui/icons-material/Logout';
@@ -53,7 +51,6 @@ type Rol =
 interface MenuItem { label: string; path: string; icon: React.ReactNode; roles: Rol[] }
 interface MenuGroup { group: string; items: MenuItem[] }
 
-const TODOS: Rol[] = [];
 
 const MENU: MenuGroup[] = [
   {
@@ -82,11 +79,9 @@ const MENU: MenuGroup[] = [
     ],
   },
   {
-    group: 'Evaluación',
+    group: 'Gestión',
     items: [
       { label: 'Demanda Inducida', path: '/demanda_inducida',     icon: <HealingIcon />,          roles: ['AdministrativoGerencia', 'Facturador'] },
-      { label: 'Dashboard Eval.', path: '/evaluacion_dashboard', icon: <WorkspacePremiumIcon />, roles: ['AdministrativoGerencia'] },
-      { label: 'Eval. Personal',  path: '/evaluacion_personal',  icon: <PersonOutlineIcon />,   roles: TODOS },
     ],
   },
 ];
