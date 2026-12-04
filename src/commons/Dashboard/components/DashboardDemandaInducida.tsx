@@ -100,20 +100,41 @@ function categorizarOrden(orden: string): "imagenes" | "neuro" | "fisi" | "otro"
   return "otro";
 }
 
-function exportarExcel(data: Orden[]) {
-  const encabezados = ["Fecha", "Paciente", "Documento", "Teléfono", "Entidad", "Médico", "CUPS", "Orden", "Observación", "Estado"];
-  const filas = data.map(r => [
-    r.Fecha, r.Paciente, r.Documento, r.Telefono, r.Entidad,
-    r.Medico, r.Cups, r.Orden, r.Observacion, r.Estado,
-  ]);
+const GESTION_LLAMADA_TEXTO: Record<string, string> = {
+  NO_CONTESTO:       "Llamó — No contestó",
+  BUZON_VOZ:         "Llamó — Buzón de voz",
+  AGENDO_CITA:       "Llamó — Agendó cita",
+  CITA_OTRO_LUGAR:   "Llamó — Tiene cita en otro lugar",
+  NO_QUISO:          "Llamó — No quiso aceptar",
+  DESPUES:           "Llamó — Dijo que llamará después",
+  NUMERO_INCORRECTO: "Número incorrecto / No existe",
+  NO_LOCALIZABLE:    "Paciente no localizable",
+  CITA_REALIZADA:    "Cita ya realizada",
+};
+
+// CSV separado por punto y coma: es el separador que espera Excel en español (con coma
+// abre todo en una sola columna). El BOM hace que Excel lea bien tildes y eñes.
+function exportarExcel(data: Orden[], gestionLocal: Record<string, string> = {}) {
+  const encabezados = ["Fecha", "Paciente", "Documento", "Teléfono", "Entidad", "Médico", "CUPS", "Orden",
+    "Observación", "Estado", "Validación EPS", "Autorización", "Tiene cita en SIESA", "Fecha cita", "Gestión llamada"];
+  const filas = data.map(r => {
+    const gestion = gestionLocal[r.Id] ?? r.GestionLlamada ?? "";
+    return [
+      r.Fecha, r.Paciente, r.Documento, r.Telefono, r.Entidad,
+      r.Medico, r.Cups, r.Orden, r.Observacion, r.Estado,
+      r.ValEpsEstado, r.ValEpsAutorizacion,
+      r.TieneCita ? "Sí" : "No", r.TieneCita ? r.FechaCita : "",
+      GESTION_LLAMADA_TEXTO[gestion] || gestion,
+    ];
+  });
   const contenido = [encabezados, ...filas]
-    .map(row => row.map(c => `"${(c || "").toString().replace(/"/g, '""')}"`).join(","))
-    .join("\n");
-  const blob = new Blob(["﻿" + contenido], { type: "text/csv;charset=utf-8;" });
+    .map(row => row.map(c => `"${(c ?? "").toString().replace(/"/g, '""').replace(/\r?\n/g, " ")}"`).join(";"))
+    .join("\r\n");
+  const blob = new Blob(["\uFEFF" + contenido], { type: "text/csv;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "Reporte_Demanda_Inducida.csv";
+  a.download = `Reporte_Demanda_Inducida_${new Date().toISOString().slice(0, 10)}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }
@@ -666,7 +687,7 @@ const DashboardDemandaInducida: React.FC = () => {
               style={{ border: "1px solid #D1D5DB", borderRadius: 8, padding: "2px 6px", fontSize: "0.78rem", height: 28, width: 128 }} />
             <button onClick={cargarDatos} style={{ background: "#173872", color: "#fff", border: "none", borderRadius: 20, padding: "0 12px", height: 28, fontSize: "0.72rem", cursor: "pointer" }}>🔍 Consultar</button>
             <button onClick={limpiarFiltro} style={{ background: "linear-gradient(135deg,#9B7DD4,#7C5CBF)", color: "#fff", border: "none", borderRadius: 20, padding: "0 12px", height: 28, fontSize: "0.72rem", cursor: "pointer" }}>↺ Limpiar</button>
-            <button onClick={() => exportarExcel(filtrados)} style={{ background: "#556B2F", color: "#fff", border: "none", borderRadius: 20, padding: "0 12px", height: 28, fontSize: "0.72rem", cursor: "pointer" }}>⬇ Exportar Excel</button>
+            <button onClick={() => exportarExcel(filtrados, gestionLocal)} style={{ background: "#556B2F", color: "#fff", border: "none", borderRadius: 20, padding: "0 12px", height: 28, fontSize: "0.72rem", cursor: "pointer" }}>⬇ Exportar Excel</button>
           </div>
         </div>
 
