@@ -30,7 +30,29 @@ interface Linea {
   cod_medico?: number | null; cod_medico_zeus?: number | null; medico_agenda?: string;
   reasignado_por?: string; medico_resultado?: string;
   resultado?: ResultadoLinea;
+  soportes?: { orden: Soporte; autorizacion: Soporte } | null;
 }
+// Cantidad facturada frente a la ORDEN / AUTORIZACION cargadas en GE (veredicto de la revisión IA)
+interface Soporte {
+  estado: "OK" | "EXCEDE" | "REVISAR" | "SIN_REVISAR" | "SIN_DOCUMENTO" | "NO_EXIGIDO";
+  cantidad?: number | null; nota?: string;
+}
+const SOPORTE: Record<string, { texto: string; color: [string, string] }> = {
+  OK: { texto: "Soporta la cantidad", color: ["#dcfce7", "#166534"] },
+  EXCEDE: { texto: "Se factura más", color: ["#fee2e2", "#991b1b"] },
+  REVISAR: { texto: "Por revisar", color: ["#fef3c7", "#92400e"] },
+  SIN_REVISAR: { texto: "Sin revisión IA", color: ["#e0e7ff", "#3730a3"] },
+  SIN_DOCUMENTO: { texto: "No cargada", color: ["#fee2e2", "#991b1b"] },
+};
+const estadoSoportes = (l: { soportes?: { orden: Soporte; autorizacion: Soporte } | null; cantidad: number }) => {
+  const s = l.soportes;
+  if (!s) return "NO_APLICA";
+  const e = [s.orden.estado, s.autorizacion.estado];
+  if (e.includes("EXCEDE")) return "EXCEDE";
+  if (e.includes("SIN_DOCUMENTO")) return "SIN_DOCUMENTO";
+  if (e.includes("REVISAR") && l.cantidad > 1) return "REVISAR";
+  return "OK";
+};
 interface ResultadoLinea {
   estado: "OK" | "OTRO" | "PENDIENTE" | "SIN_LEER" | "SIN_MEDICO" | "NO_APLICA";
   firma?: string; leido?: string; clave?: string; decision?: string; cod_medico_resultado?: number | null;
@@ -313,6 +335,7 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
   const [editando, setEditando] = useState<Linea | null>(null);
   const [plegadas, setPlegadas] = useState<Set<string>>(new Set());   // categorías ocultas en el detalle
   const [resultadoF, setResultadoF] = useState("Todos");
+  const [soporteF, setSoporteF] = useState("Todos");
 
   const cargar = useCallback(async () => {
     setCargando(true); setError("");
@@ -355,9 +378,10 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
   const lineas = useMemo(() => (det?.lineas || []).filter(l =>
     (estadoF === "Todos" || l.estado === estadoF) &&
     (resultadoF === "Todos" || (l.resultado?.estado || "NO_APLICA") === resultadoF) &&
+    (soporteF === "Todos" || estadoSoportes(l) === soporteF) &&
     (!soloAlertas || l.alertas.length > 0) &&
     (!buscar || `${l.paciente} ${l.documento} ${l.cups} ${l.descripcion} ${l.contrato} ${l.estudio}`.toLowerCase().includes(buscar.toLowerCase()))
-  ), [det, estadoF, resultadoF, soloAlertas, buscar]);
+  ), [det, estadoF, resultadoF, soporteF, soloAlertas, buscar]);
 
   const guardar = async (ids: number[], cambios: Record<string, any>) => {
     // Foto de cada línea (lo que se ve en pantalla) para los indicadores
@@ -500,7 +524,19 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
           {l.observacion && <div style={{ fontSize: 11, color: "#7c2d12", marginTop: 4 }}>📝 {l.observacion}</div>}
         </td>
       </>}
-      <td style={tdNum}>{l.tipo === "AGENDA" ? `${l.cantidad} h` : l.cantidad}</td>
+      <td style={tdNum}>
+        {l.tipo === "AGENDA" ? `${l.cantidad} h` : l.cantidad}
+        {l.soportes && (["orden", "autorizacion"] as const).filter(t => l.soportes![t].estado !== "NO_EXIGIDO").map(t => {
+          const s = l.soportes![t];
+          const marca = s.estado === "OK" ? "✓" : s.estado === "EXCEDE" ? "✗" : s.estado === "SIN_DOCUMENTO" ? "—" : "?";
+          return (
+            <div key={t} title={`${t === "orden" ? "Orden" : "Autorización"}: ${SOPORTE[s.estado].texto}${s.cantidad != null ? ` (${s.cantidad})` : ""}${s.nota ? ` · ${s.nota}` : ""}`}
+              style={{ fontSize: 10, fontWeight: 600, whiteSpace: "nowrap", marginTop: 2, color: SOPORTE[s.estado].color[1] }}>
+              {t === "orden" ? "Ord" : "Aut"} {marca}{s.cantidad != null ? ` ${s.cantidad}` : ""}
+            </div>
+          );
+        })}
+      </td>
       <td style={td}>
         {l.tipo === "AGENDA" ? <span style={{ color: "#94a3b8" }}>—</span> : <>
           <div style={{ fontSize: 12 }}>{l.contrato}</div>
@@ -585,6 +621,14 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
             <Kpi valor={String(conteoResultado(e))} texto={RESULTADO_LINEA[e].texto} fondo={RESULTADO_LINEA[e].color[0]} color={RESULTADO_LINEA[e].color[1]} />
           </div>
         ))}
+        {(["EXCEDE", "SIN_DOCUMENTO", "REVISAR"] as const).map(e => ({ e, n: det.lineas.filter(l => estadoSoportes(l) === e).length }))
+          .filter(x => x.n > 0).map(({ e, n }) => (
+          <div key={e} onClick={() => setSoporteF(soporteF === e ? "Todos" : e)} title="Filtrar por orden / autorización"
+            style={{ cursor: "pointer", outline: soporteF === e ? "2px solid #6d28d9" : "none", borderRadius: 10 }}>
+            <Kpi valor={String(n)} texto={e === "EXCEDE" ? "Cantidad mayor a orden/autorización" : e === "SIN_DOCUMENTO" ? "Sin orden o autorización" : "Cantidad por confirmar"}
+              fondo={SOPORTE[e].color[0]} color={SOPORTE[e].color[1]} />
+          </div>
+        ))}
         {det.por_horas && <Kpi valor={`${horasMes} h`} texto={`Agenda × ${fmt(det.valor_hora)} la hora`} fondo="#e0f2fe" color="#075985" />}
         <div style={{ flex: 1 }} />
         <Filtro etiqueta="Buscar">
@@ -599,6 +643,15 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
           <select value={resultadoF} onChange={e => setResultadoF(e.target.value)} style={selectStyle}>
             <option value="Todos">Todos</option>
             {Object.entries(RESULTADO_LINEA).map(([k, v]) => <option key={k} value={k}>{v.texto}</option>)}
+          </select>
+        </Filtro>
+        <Filtro etiqueta="Orden / autorización" flex="0 1 200px">
+          <select value={soporteF} onChange={e => setSoporteF(e.target.value)} style={selectStyle}>
+            <option value="Todos">Todos</option>
+            <option value="OK">Cantidad soportada</option>
+            <option value="EXCEDE">Se factura más de lo soportado</option>
+            <option value="SIN_DOCUMENTO">Sin orden o autorización</option>
+            <option value="REVISAR">Cantidad por confirmar</option>
           </select>
         </Filtro>
         <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#475569", paddingBottom: 8 }}>
