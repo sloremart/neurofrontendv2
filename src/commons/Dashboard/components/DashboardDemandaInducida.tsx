@@ -983,7 +983,7 @@ const DashboardDemandaInducida: React.FC = () => {
       </div>
 
       <div style={{ textAlign: "center", marginTop: 16, color: "#9CA3AF", fontSize: "0.85rem" }}>
-        Desarrollado por tecnología <strong>NeurDx</strong>
+        Desarrollado por tecnología <strong>NeuroDx</strong>
       </div>
 
       {/* ── Modal FOMAG Autogestión ─────────────────────────────────────────── */}
