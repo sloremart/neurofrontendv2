@@ -28,6 +28,8 @@ interface Orden {
   // Cita agendada en ZeusSalud (mismos CUPS, fecha >= hoy)
   TieneCita: boolean;
   FechaCita: string;
+  // Citas en SIESA del mismo CUPS posteriores a la orden (Pendiente | Cancelada | No asistió)
+  CitasSiesa?: Array<{ fecha: string; estado: string }>;
   // Gestión de llamada (guardada en neurodx)
   GestionLlamada: string;
   NotaGestion: string;
@@ -116,7 +118,7 @@ const GESTION_LLAMADA_TEXTO: Record<string, string> = {
 // abre todo en una sola columna). El BOM hace que Excel lea bien tildes y eñes.
 function exportarExcel(data: Orden[], gestionLocal: Record<string, string> = {}) {
   const encabezados = ["Fecha", "Paciente", "Documento", "Teléfono", "Entidad", "Médico", "CUPS", "Orden",
-    "Observación", "Estado", "Validación EPS", "Autorización", "Tiene cita en SIESA", "Fecha cita", "Gestión llamada"];
+    "Observación", "Estado", "Validación EPS", "Autorización", "Tiene cita en SIESA", "Fecha cita", "Citas en SIESA (historial)", "Gestión llamada"];
   const filas = data.map(r => {
     const gestion = gestionLocal[r.Id] ?? r.GestionLlamada ?? "";
     return [
@@ -124,6 +126,7 @@ function exportarExcel(data: Orden[], gestionLocal: Record<string, string> = {})
       r.Medico, r.Cups, r.Orden, r.Observacion, r.Estado,
       r.ValEpsEstado, r.ValEpsAutorizacion,
       r.TieneCita ? "Sí" : "No", r.TieneCita ? r.FechaCita : "",
+      (r.CitasSiesa || []).map(c => `${c.fecha} ${c.estado}`).join(" | "),
       GESTION_LLAMADA_TEXTO[gestion] || gestion,
     ];
   });
@@ -884,7 +887,7 @@ const DashboardDemandaInducida: React.FC = () => {
                             </>
                           ) : (
                             <>
-                              {(gestionLocal[r.Id] ?? r.GestionLlamada) === "AGENDO_CITA" ? (
+                              {(r.CitasSiesa || []).length > 0 ? null : (gestionLocal[r.Id] ?? r.GestionLlamada) === "AGENDO_CITA" ? (
                                 <span title={`No hay cita en SIESA para el CUPS ${r.Cups} de este paciente`}
                                   style={{ background: "#FEE2E2", color: "#B91C1C", borderRadius: 9999, padding: "2px 8px", fontSize: "0.58rem", fontWeight: 700, lineHeight: 1.3 }}>
                                   ⚠ Sin cita en SIESA para este procedimiento
@@ -897,6 +900,22 @@ const DashboardDemandaInducida: React.FC = () => {
                               )}
                             </>
                           )}
+
+                          {/* Historial de citas en SIESA de este CUPS después de la orden */}
+                          {(r.CitasSiesa || []).filter(c => !(r.TieneCita && c.fecha === r.FechaCita)).map(c => {
+                            const estilo: Record<string, { bg: string; fg: string }> = {
+                              Cancelada:    { bg: "#FEE2E2", fg: "#B91C1C" },
+                              "No asistió": { bg: "#FFEDD5", fg: "#C2410C" },
+                              Pendiente:    { bg: "#D1FAE5", fg: "#065F46" },
+                            };
+                            const s = estilo[c.estado] || { bg: "#F3F4F6", fg: "#374151" };
+                            return (
+                              <span key={c.fecha + c.estado} title={`Cita en SIESA para el CUPS ${r.Cups}`}
+                                style={{ background: s.bg, color: s.fg, borderRadius: 9999, padding: "1px 8px", fontSize: "0.56rem", fontWeight: 600, whiteSpace: "nowrap" }}>
+                                {c.estado}: {c.fecha}
+                              </span>
+                            );
+                          })}
 
                           {/* Gestión de llamada */}
                           {(() => {
