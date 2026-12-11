@@ -75,7 +75,7 @@ const AgendamientoDashboard = () => {
     // Los servicios llegan ordenados por nombre (para las tarjetas); el principal es el de MÁS citas
     const topServicio = agendamientoServicios.reduce<typeof agendamientoServicios[number] | undefined>(
         (max, s) => (!max || s.total > max.total ? s : max), undefined);
-    const est = agendamientoEstados ?? { total: 0, atendidas: 0, programadas: 0, incumplidas: 0, canceladas: 0, sin_estado: 0 };
+    const est = agendamientoEstados ?? { total: 0, atendidas: 0, confirmadas: 0, programadas: 0, incumplidas: 0, canceladas: 0, sin_estado: 0 };
     const allMedicos  = agendamientoMedicos ?? [];
     const topMedicos  = allMedicos.slice(0, 12);
     const hasData     = agendamientoEntidades.length > 0;
@@ -112,7 +112,7 @@ const AgendamientoDashboard = () => {
     const medicosOpts: ApexCharts.ApexOptions = {
         chart: { type: "bar", stacked: true, toolbar: { show: false } },
         plotOptions: { bar: { horizontal: true, barHeight: "62%", borderRadius: 3 } },
-        colors: ["#22c55e", "#3b82f6", "#ef4444", "#f59e0b", "#8b5cf6"],
+        colors: ["#22c55e", "#14b8a6", "#3b82f6", "#ef4444", "#f59e0b"],
         xaxis: {
             categories: topMedicos.map(m => m.medico.length > 26 ? m.medico.slice(0, 26) + '…' : m.medico),
             labels: { style: { fontSize: "11px" } },
@@ -154,8 +154,8 @@ const AgendamientoDashboard = () => {
 
     const donutOpts: ApexCharts.ApexOptions = {
         chart: { type: "donut" },
-        labels: ["Atendidas", "Programadas", "Canceladas", "Incumplidas", "Sin Estado"],
-        colors: ["#22c55e", "#3b82f6", "#ef4444", "#f59e0b", "#8b5cf6"],
+        labels: ["Atendidas", "Confirmadas", "Programadas", "Canceladas", "Incumplidas"],
+        colors: ["#22c55e", "#14b8a6", "#3b82f6", "#ef4444", "#f59e0b"],
         dataLabels: { enabled: true, formatter: (val: number) => `${Math.round(val)}%` },
         legend: { position: "bottom" as const, fontSize: "12px" },
         plotOptions: { pie: { donut: { size: "60%", labels: { show: true, total: {
@@ -230,12 +230,12 @@ const AgendamientoDashboard = () => {
                         ].filter(m => m.show);
 
                         const estadoBadges = [
-                            { label: "Asistencia Total", value: est.total,       bg: "#3c0b79", fg: "#e9d5ff" },
-                            { label: "Atendidas",        value: est.atendidas,   bg: "#064e3b", fg: "#6ee7b7", sub: "Confirmadas / En estudio" },
+                            { label: "Total Citas",      value: est.total,       bg: "#3c0b79", fg: "#e9d5ff", sub: "Como el informe de citas de Zeus" },
+                            { label: "Atendidas",        value: est.atendidas,   bg: "#064e3b", fg: "#6ee7b7" },
+                            { label: "Confirmadas",      value: est.confirmadas ?? 0, bg: "#134e4a", fg: "#5eead4", sub: "Confirmadas sin marcar atendida" },
                             { label: "Programadas",      value: est.programadas, bg: "#1e3a5f", fg: "#93c5fd", sub: "Pendientes" },
                             { label: "Incumplidas",      value: est.incumplidas, bg: "#292524", fg: "#d6d3d1" },
-                            { label: "Canceladas",       value: est.canceladas,  bg: "#450a0a", fg: "#fca5a5", sub: "Pérdidas reales" },
-                            { label: "Sin Estado",       value: est.sin_estado,  bg: "#1e1b4b", fg: "#c4b5fd" },
+                            { label: "Canceladas",       value: est.canceladas,  bg: "#450a0a", fg: "#fca5a5" },
                         ];
 
                         const cats = [
@@ -325,7 +325,7 @@ const AgendamientoDashboard = () => {
                                         <Panel title="Estado de Citas">
                                             <Chart
                                                 options={donutOpts}
-                                                series={[est.atendidas, est.programadas, est.canceladas, est.incumplidas, est.sin_estado]}
+                                                series={[est.atendidas, est.confirmadas ?? 0, est.programadas, est.canceladas, est.incumplidas]}
                                                 type="donut"
                                                 height={280}
                                             />
@@ -443,11 +443,11 @@ const AgendamientoDashboard = () => {
                                         <Chart
                                             options={medicosOpts}
                                             series={[
-                                                { name: "Atendidas / Confirmadas", data: topMedicos.map(m => m.atendidas) },
-                                                { name: "Programadas",             data: topMedicos.map(m => m.programadas) },
-                                                { name: "Canceladas",              data: topMedicos.map(m => m.canceladas) },
-                                                { name: "Incumplidas",             data: topMedicos.map(m => m.incumplidas) },
-                                                { name: "Sin Estado",              data: topMedicos.map(m => m.sin_estado) },
+                                                { name: "Atendidas",   data: topMedicos.map(m => m.atendidas) },
+                                                { name: "Confirmadas", data: topMedicos.map(m => m.confirmadas ?? 0) },
+                                                { name: "Programadas", data: topMedicos.map(m => m.programadas) },
+                                                { name: "Canceladas",  data: topMedicos.map(m => m.canceladas) },
+                                                { name: "Incumplidas", data: topMedicos.map(m => m.incumplidas) },
                                             ]}
                                             type="bar"
                                             height={Math.max(320, topMedicos.length * 50)}

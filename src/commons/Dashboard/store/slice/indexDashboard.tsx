@@ -9,6 +9,7 @@ import {
 interface AgendamientoEstados {
   total: number;
   atendidas: number;
+  confirmadas?: number;
   programadas: number;
   incumplidas: number;
   canceladas: number;
@@ -19,6 +20,7 @@ interface AgendamientoMedico {
   medico: string;
   total: number;
   atendidas: number;
+  confirmadas?: number;
   programadas: number;
   canceladas: number;
   incumplidas: number;
@@ -63,7 +65,7 @@ const initialState: DashboardState = {
   agendamientoValorConsultas: 0,
   agendamientoCopago: 0,
   agendamientoPagado: 0,
-  agendamientoEstados: { total: 0, atendidas: 0, programadas: 0, incumplidas: 0, canceladas: 0, sin_estado: 0 },
+  agendamientoEstados: { total: 0, atendidas: 0, confirmadas: 0, programadas: 0, incumplidas: 0, canceladas: 0, sin_estado: 0 },
   agendamientoMedicos: [],
   recaudo: [],
   medicos: [],
