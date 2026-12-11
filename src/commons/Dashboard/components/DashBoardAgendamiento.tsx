@@ -221,7 +221,7 @@ const AgendamientoDashboard = () => {
                     {tab === 'resumen' && (() => {
                         // Métricas y estados dentro del tab Resumen
                         const metricItems = [
-                            { label: "Total Citas",        value: agendamientoTotal.toLocaleString("es-CO"),                                                                                                          show: true,                           flex: "0 0 110px" },
+                            { label: "Citas Efectivas",    value: agendamientoTotal.toLocaleString("es-CO"),                                                                                                          show: true,                           flex: "0 0 110px" , sub: "Sin canceladas" },
                             { label: "Valor Estimado",     value: agendamientoValorConsultas.toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }),                              show: agendamientoValorConsultas > 0,  flex: "2 1 200px", sub: "Consultas exacto · Imágenes aprox." },
                             { label: "Copagos Esperados",  value: agendamientoCopago.toLocaleString("es-CO", { style: "currency", currency: "COP", maximumFractionDigits: 0 }),                                      show: agendamientoCopago > 0,          flex: "1 1 150px", sub: `Recaudado ${Math.round((agendamientoPagado / Math.max(agendamientoCopago, 1)) * 100)}%` },
                             { label: "Entidad Principal",  value: topEntidad?.nombre ?? "",                                                                                                                           show: !!topEntidad,                   flex: "1 1 180px", sub: `${topEntidad?.citas ?? 0} citas` },
