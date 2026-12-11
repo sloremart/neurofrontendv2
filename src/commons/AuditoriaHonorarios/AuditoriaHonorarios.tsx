@@ -57,7 +57,7 @@ interface ResultadoLinea {
   estado: "OK" | "OTRO" | "PENDIENTE" | "SIN_LEER" | "SIN_MEDICO" | "NO_APLICA";
   firma?: string; leido?: string; clave?: string; decision?: string; cod_medico_resultado?: number | null;
   cantidad_resultado?: number; cantidad_sin_leer?: boolean;
-  automatico?: boolean;
+  automatico?: boolean; reasignado_desde?: string;
 }
 // ¿El médico al que se le paga firma el resultado cargado en GE de la admisión?
 const RESULTADO_LINEA: Record<string, { texto: string; color: [string, string] }> = {
@@ -454,8 +454,13 @@ function DetalleMedico({ periodo, codMedico, onVolver, onVerLumier, onLumier }: 
     const info = RESULTADO_LINEA[r.estado];
     return (
       <div>
-        <Chip texto={r.decision ? `${info.texto} · ${DECISION_TEXTO[r.decision] || r.decision}${r.automatico ? " (automático)" : ""}` : info.texto}
-          color={r.decision ? ["#f1f5f9", "#475569"] : info.color} />
+        {r.reasignado_desde ? <>
+          <Chip texto="Firma el resultado" color={RESULTADO_LINEA.OK.color} />
+          <div style={{ fontSize: 11, color: "#64748b", marginTop: 3 }}>
+            En Zeus estaba a {r.reasignado_desde}{r.automatico ? "; se pasó sola a quien firma" : "; pasada a quien firma"}
+          </div>
+        </> : <Chip texto={r.decision ? `${info.texto} · ${DECISION_TEXTO[r.decision] || r.decision}${r.automatico ? " (automático)" : ""}` : info.texto}
+          color={r.decision ? ["#f1f5f9", "#475569"] : info.color} />}
         {r.firma && r.estado !== "OK" && <div style={{ fontSize: 11, color: "#0f766e", marginTop: 3 }}>Firma: {r.firma}</div>}
         {r.estado === "SIN_MEDICO" && r.leido && <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 3 }}>Leído: {r.leido}</div>}
         {r.cantidad_resultado != null && <div style={{ marginTop: 4 }}>
