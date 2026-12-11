@@ -147,12 +147,13 @@ export function AuditoriaHonorarios() {
   useEffect(() => { cargarResumen(); }, [cargarResumen]);
 
   const subirLumier = async (archivo: File) => {
-    const form = new FormData(); form.append("archivo", archivo);
+    // El informe de Lumier es del mes de LECTURA (el mes auditado): trae también estudios de meses anteriores
+    const form = new FormData(); form.append("archivo", archivo); form.append("periodo", periodo);
     setCargando(true); setError(""); setAviso("");
     try {
       const { data } = await axios.post(`${API}/lumier/cargar/`, form, auth());
-      const periodos = Object.entries(data.periodos).map(([p, n]) => `${nombreMes(p)}: ${n}`).join(" · ");
-      setAviso(`Lumier cargado: ${data.estudios} estudios (${periodos}).` +
+      setAviso(`Lumier de ${nombreMes(data.periodo)} cargado: ${data.estudios} estudios leídos` +
+        (data.de_meses_anteriores ? ` (${data.de_meses_anteriores} de meses anteriores, se pagan en este mes).` : ".") +
         (data.profesionales_sin_asociar?.length ? ` Sin asociar a un médico de Zeus: ${data.profesionales_sin_asociar.join(", ")}.` : ""));
       await cargarResumen();
     } catch (e) {
