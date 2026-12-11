@@ -10,6 +10,7 @@ import VisibilityIcon from '@mui/icons-material/Visibility';
 import CheckCircleIcon from '@mui/icons-material/CheckCircle';
 import CancelIcon from '@mui/icons-material/Cancel';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
+import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
 import { AppDispatch, RootState } from "../../../store/store.ts";
 import { get_factura_pendiente_revisor, revisar_factura_proveedor } from "../store/thunks/ProgramacionPagosThunks.tsx";
 import { get_users } from "../../Login/store/thunks/ThunksLogin.tsx";
@@ -34,6 +35,8 @@ const EstadoChip = ({ aprobada, fecha, rechazada }: { aprobada?: boolean; fecha?
   if (aprobada) return <Chip label="Aprobada" size="small" color="success" sx={{ fontWeight: 600, fontSize: 11 }} />;
   return <Chip label="No aprobada" size="small" sx={{ bgcolor: '#FEE2E2', color: '#991B1B', fontWeight: 600, fontSize: 11 }} />;
 };
+
+type ObservacionRevision = { fecha: string | null; usuario: string; nivel: string; accion: string; texto: string };
 
 const SectionHeader = ({ icon, label }: { icon: React.ReactNode; label: string }) => (
   <Box sx={{
@@ -81,25 +84,27 @@ export const TablaProveedor = () => {
   const [currentTab, setCurrentTab]                   = useState(0);
   const [archivosPendientes, setArchivosPendientes]   = useState<IObjAdmision[]>([]);
   const [archivosHistorial, setArchivosHistorial]     = useState<IObjAdmision[]>([]);
+  const [obsVer, setObsVer]                           = useState<{ nombre: string; lista: ObservacionRevision[] } | null>(null);
 
   const userData  = JSON.parse(localStorage.getItem("userData") || "{}");
   const idRevisor = userData?.id;
 
   useEffect(() => { dispatch(get_users()); }, [dispatch]);
 
-  useEffect(() => {
-    if (idRevisor) {
-      dispatch(get_factura_pendiente_revisor(idRevisor.toString()))
-        .unwrap()
-        .then((response: any) => {
-          if (response.success) {
-            setArchivosPendientes(response.data.pendientes || []);
-            setArchivosHistorial(response.data.historicas  || []);
-          }
-        })
-        .catch((err: any) => console.error(err));
-    }
+  const cargarFacturas = React.useCallback(() => {
+    if (!idRevisor) return;
+    dispatch(get_factura_pendiente_revisor(idRevisor.toString()))
+      .unwrap()
+      .then((response: any) => {
+        if (response.success) {
+          setArchivosPendientes(response.data.pendientes || []);
+          setArchivosHistorial(response.data.historicas  || []);
+        }
+      })
+      .catch((err: any) => console.error(err));
   }, [idRevisor, dispatch]);
+
+  useEffect(() => { cargarFacturas(); }, [cargarFacturas]);
 
   const handleOpenModal  = (id: number, modo: "aprobar" | "rechazar") => { setArchivoSeleccionado(id); setModoAccion(modo); setModalOpen(true); };
   const handleCloseModal = () => { setModalOpen(false); setArchivoSeleccionado(null); setObservacion(""); setModoAccion(null); };
@@ -110,7 +115,7 @@ export const TablaProveedor = () => {
     const ud = JSON.parse(localStorage.getItem("userData") || "{}");
     const descripcionFinal = modoAccion === "rechazar" ? `${observacion.trim()} / ${ud.nombre || "Usuario"}` : observacion.trim();
     await dispatch(revisar_factura_proveedor({ idArchivo: archivoSeleccionado, aprobado: modoAccion === "aprobar", usuarioId: ud.id, descripcion: descripcionFinal }));
-    dispatch(get_factura_pendiente_revisor(ud.id.toString()));
+    cargarFacturas();  // refresca la tabla para que se vea la revisión y la observación recién guardadas
     handleCloseModal();
   };
 
@@ -166,6 +171,29 @@ export const TablaProveedor = () => {
     },
   };
 
+  const colObservaciones: GridColDef = {
+    field: 'ObservacionesRevision', headerName: 'Observaciones', width: 260, sortable: false,
+    renderCell: (p: any) => {
+      const lista: ObservacionRevision[] = p.row.ObservacionesRevision || [];
+      if (!lista.length) return <span style={{ color: '#9CA3AF' }}>—</span>;
+      const ultima = lista[lista.length - 1];
+      return (
+        <Tooltip title="Ver todas las observaciones" arrow>
+          <Box
+            onClick={() => setObsVer({ nombre: p.row.TipoHallazgo || '', lista })}
+            sx={{ display: 'flex', alignItems: 'center', gap: 0.75, cursor: 'pointer', width: '100%', overflow: 'hidden' }}
+          >
+            <ChatBubbleOutlineIcon sx={{ fontSize: 16, color: '#381A73', flexShrink: 0 }} />
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 12 }}>{ultima.texto}</span>
+            {lista.length > 1 && (
+              <Chip label={lista.length} size="small" sx={{ height: 18, fontSize: 10, fontWeight: 700, bgcolor: '#EDE9FE', color: '#381A73', flexShrink: 0 }} />
+            )}
+          </Box>
+        </Tooltip>
+      );
+    },
+  };
+
   const colVer: GridColDef = {
     field: 'verDocumento', headerName: 'Ver', width: 70, sortable: false,
     renderCell: (p: any) => (
@@ -205,6 +233,7 @@ export const TablaProveedor = () => {
   const columnsPendientes: GridColDef[] = [
     colFecha('FechaCreacionArchivo', 'Fecha Creación'),
     { field: 'TipoHallazgo', headerName: 'Nombre', width: 210, sortable: false },
+    colObservaciones,
     colRevisor('IdRevisor', 'Revisor 1'),
     colEstado1(),
     colFecha('FechaRevisionPrimera', 'Fecha Rev. 1'),
@@ -221,6 +250,7 @@ export const TablaProveedor = () => {
   const columnsHistorial: GridColDef[] = [
     colFecha('FechaCreacionArchivo', 'Fecha Creación'),
     { field: 'TipoHallazgo', headerName: 'Nombre', width: 210, sortable: false },
+    colObservaciones,
     colRevisor('IdRevisor', 'Revisor 1'),
     colEstado1(true),
     colFecha('FechaRevisionPrimera', 'Fecha Rev. 1'),
@@ -294,6 +324,26 @@ export const TablaProveedor = () => {
 
         </CardContent>
       </Card>
+
+      {/* Observaciones de la factura */}
+      <Dialog open={!!obsVer} onClose={() => setObsVer(null)} PaperProps={{ sx: { width: 560, borderRadius: 3 } }}>
+        <DialogTitle sx={{ background: 'linear-gradient(90deg, #381A73 0%, #1E2E71 60%, #0F4374 100%)', color: '#fff', fontWeight: 700, fontSize: 15 }}>
+          Observaciones — {obsVer?.nombre}
+        </DialogTitle>
+        <DialogContent sx={{ pt: 2, mt: 1 }}>
+          {obsVer?.lista.map((o, i) => (
+            <Box key={i} sx={{ borderLeft: '3px solid #381A73', pl: 1.5, py: 0.75, mb: 1.5, bgcolor: '#F9FAFB', borderRadius: '0 6px 6px 0' }}>
+              <Typography sx={{ fontSize: 11, color: '#6B7280', mb: 0.5 }}>
+                {[o.fecha ? formatearFecha(o.fecha) : '', o.usuario, o.nivel, o.accion].filter(Boolean).join(' · ') || 'Al cargar la factura'}
+              </Typography>
+              <Typography sx={{ fontSize: 13, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{o.texto}</Typography>
+            </Box>
+          ))}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button onClick={() => setObsVer(null)} variant="outlined" color="inherit">Cerrar</Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Modal */}
       <Dialog open={modalOpen} onClose={handleCloseModal} PaperProps={{ sx: { width: 520, borderRadius: 3 } }}>
