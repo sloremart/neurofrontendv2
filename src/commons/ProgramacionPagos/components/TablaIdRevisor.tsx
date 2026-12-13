@@ -143,31 +143,49 @@ export const TablaProveedor = () => {
     },
   });
 
+  // Estado + ícono con la observación que dejó ese revisor (al pasar el mouse se lee; clic abre todas)
+  const conObservacion = (row: any, nivel: string, chip: React.ReactNode) => {
+    const lista: ObservacionRevision[] = row.ObservacionesRevision || [];
+    const delNivel = lista.filter(o => o.nivel === nivel);
+    if (!delNivel.length) return chip;
+    const texto = delNivel.map(o => o.texto).join("\n\n");
+    return (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+        {chip}
+        <Tooltip arrow title={<span style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{texto}</span>}>
+          <IconButton size="small" sx={{ p: 0.25 }} onClick={() => setObsVer({ nombre: row.TipoHallazgo || '', lista })}>
+            <ChatBubbleOutlineIcon sx={{ fontSize: 16, color: '#381A73' }} />
+          </IconButton>
+        </Tooltip>
+      </Box>
+    );
+  };
+
   const colEstado1 = (forHistorial = false): GridColDef => ({
-    field: 'RevisionPrimera', headerName: 'Estado 1', width: 130, sortable: false,
+    field: 'RevisionPrimera', headerName: 'Estado 1', width: 150, sortable: false,
     renderCell: (p: any) => {
       const a = p.row;
       if (!a.FechaRevisionPrimera) return <EstadoChip />;
-      if (a.FechaRechazo && a.UsuarioRechazo === a.IdRevisor) return <EstadoChip fecha="x" rechazada />;
-      return <EstadoChip fecha={a.FechaRevisionPrimera} aprobada={a.RevisionPrimera} />;
+      if (a.FechaRechazo && a.UsuarioRechazo === a.IdRevisor) return conObservacion(a, 'Revisor 1', <EstadoChip fecha="x" rechazada />);
+      return conObservacion(a, 'Revisor 1', <EstadoChip fecha={a.FechaRevisionPrimera} aprobada={a.RevisionPrimera} />);
     },
   });
 
   const colEstado2: GridColDef = {
-    field: 'RevisionSegunda', headerName: 'Estado 2', width: 130, sortable: false,
+    field: 'RevisionSegunda', headerName: 'Estado 2', width: 150, sortable: false,
     renderCell: (p: any) => {
       const a = p.row;
       if (!a.FechaRevisionSegunda) return <EstadoChip />;
-      return <EstadoChip fecha={a.FechaRevisionSegunda} aprobada={a.RevisionSegunda} rechazada={!a.RevisionSegunda} />;
+      return conObservacion(a, 'Revisor 2', <EstadoChip fecha={a.FechaRevisionSegunda} aprobada={a.RevisionSegunda} rechazada={!a.RevisionSegunda} />);
     },
   };
 
   const colEstado3: GridColDef = {
-    field: 'RevisionTercera', headerName: 'Estado 3', width: 130, sortable: false,
+    field: 'RevisionTercera', headerName: 'Estado 3', width: 150, sortable: false,
     renderCell: (p: any) => {
       const a = p.row;
       if (!a.FechaRevisionTercera) return <EstadoChip />;
-      return <EstadoChip fecha={a.FechaRevisionTercera} aprobada={a.RevisionTercera} rechazada={!a.RevisionTercera} />;
+      return conObservacion(a, 'Revisor 3', <EstadoChip fecha={a.FechaRevisionTercera} aprobada={a.RevisionTercera} rechazada={!a.RevisionTercera} />);
     },
   };
 
