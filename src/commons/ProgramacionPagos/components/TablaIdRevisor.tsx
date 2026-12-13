@@ -38,6 +38,16 @@ const EstadoChip = ({ aprobada, fecha, rechazada }: { aprobada?: boolean; fecha?
 
 type ObservacionRevision = { fecha: string | null; usuario: string; nivel: string; accion: string; texto: string };
 
+// Observaciones de la factura: las del backend nuevo traen autor y nivel (ObservacionesRevision);
+// si el backend aún no las envía, se usan las simples (Observaciones: texto y fecha).
+const obsDeFactura = (row: any): ObservacionRevision[] => {
+  if (Array.isArray(row?.ObservacionesRevision)) return row.ObservacionesRevision;
+  return (row?.Observaciones || [])
+    .filter((o: any) => (o?.Descripcion || '').trim())
+    .map((o: any) => ({ fecha: o.FechaObservacion || null, usuario: '', nivel: '', accion: '', texto: o.Descripcion.trim() }))
+    .sort((a: ObservacionRevision, b: ObservacionRevision) => (a.fecha || '').localeCompare(b.fecha || ''));
+};
+
 const SectionHeader = ({ icon, label }: { icon: React.ReactNode; label: string }) => (
   <Box sx={{
     px: 2.5, py: 1.5,
@@ -145,7 +155,7 @@ export const TablaProveedor = () => {
 
   // Estado + ícono con la observación que dejó ese revisor (al pasar el mouse se lee; clic abre todas)
   const conObservacion = (row: any, nivel: string, chip: React.ReactNode) => {
-    const lista: ObservacionRevision[] = row.ObservacionesRevision || [];
+    const lista: ObservacionRevision[] = obsDeFactura(row);
     const delNivel = lista.filter(o => o.nivel === nivel);
     if (!delNivel.length) return chip;
     const texto = delNivel.map(o => o.texto).join("\n\n");
@@ -192,7 +202,7 @@ export const TablaProveedor = () => {
   const colObservaciones: GridColDef = {
     field: 'ObservacionesRevision', headerName: 'Observaciones', width: 260, sortable: false,
     renderCell: (p: any) => {
-      const lista: ObservacionRevision[] = p.row.ObservacionesRevision || [];
+      const lista: ObservacionRevision[] = obsDeFactura(p.row);
       if (!lista.length) return <span style={{ color: '#9CA3AF' }}>—</span>;
       const ultima = lista[lista.length - 1];
       return (
