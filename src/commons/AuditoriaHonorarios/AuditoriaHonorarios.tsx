@@ -318,7 +318,7 @@ function TablaMedicos({ resumen, cargando, periodo, onAbrir, onVerLumier }: {
 // ── Detalle de un médico ────────────────────────────────────────────────────
 
 // Categorías del detalle del médico, en el orden del backend (services/honorarios.py CATEGORIAS)
-const CATEGORIAS = ["CONSULTAS", "RADIOGRAFÍA (RX)", "TOMOGRAFÍA (TAC)", "RESONANCIA", "ECOGRAFÍA", "DOPPLER",
+const CATEGORIAS = ["CONSULTAS", "RADIOGRAFÍA (RX)", "RX COLUMNA TOTAL (x3)", "TOMOGRAFÍA (TAC)", "RESONANCIA", "ECOGRAFÍA", "DOPPLER",
   "MAMOGRAFÍA", "PET-CT", "OTRAS IMÁGENES", "PROCEDIMIENTOS", "BLOQUEOS", "ESTUDIOS DEL SUEÑO"];
 const ordenCategoria = (c: string) => { const i = CATEGORIAS.indexOf(c); return i < 0 ? 99 : i; };
 
