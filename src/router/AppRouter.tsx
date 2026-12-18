@@ -57,8 +57,9 @@ const AUTH_ROLES   = [...CM_ROLES, 'Administrativo', 'AdministrativoGerencia', '
 // Reporte Hallazgos IA: se abre por URL (/hallazgos_ia); en el menú solo lo ven Administrativo y Sistemas
 const HALLAZGOS_IA_ROLES = [...CM_ROLES, 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
 // Gestión Humana: datos personales de colaboradores (el backend valida los mismos cargos)
-// Auditoría de citas: el backend valida los mismos cargos
-const AUD_CITAS_ROLES = [...CM_ROLES, 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
+// Auditoría de citas: abierta a cualquier cargo con sesión (también en el backend) mientras se organiza
+// la barra lateral; no tiene entrada en el menú, se entra por /auditoria_citas.
+const AUD_CITAS_ROLES = ['*'];
 const GH_ROLES = ['TalentoHumano', 'Auxiliar Talento Humano', 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
 
 export const AppRouter: React.FC = () => {

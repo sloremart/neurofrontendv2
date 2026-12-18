@@ -13,6 +13,11 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({ allowedRoles }) 
     return <Navigate to="/login" />;
   }
 
+  // '*' = cualquier cargo con sesión iniciada
+  if (allowedRoles.includes("*")) {
+    return <Outlet />;
+  }
+
   // Soporta múltiples cargos separados por coma: "EstudiosSueño,AdministrativoGerencia"
   const normalizar = (r: string) => r.trim().toLowerCase();
   const userRoles = userRole.split(",").map(normalizar);
