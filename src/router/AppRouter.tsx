@@ -36,6 +36,8 @@ import DashboardDemandaInducida from '../commons/Dashboard/components/DashboardD
 import DashboardCapacidadInstalada from '../commons/Dashboard/components/DashboardCapacidadInstalada.tsx';
 import DashboardEstadoCartera from '../commons/Dashboard/components/DashboardEstadoCartera.tsx';
 import InformeTotalFacturacion from '../commons/Auditoria/screen/InformeTotalFac.tsx';
+import GestionHumana from '../commons/GestionHumana/GestionHumana.tsx';
+import AuditoriaCitas from '../commons/AuditoriaCitas/AuditoriaCitas.tsx';
 
 // Evaluación
 import EvaluacionDashboard from '../commons/EvaluacionDesempeño/screens/EvaluacionDashboard.tsx';
@@ -54,6 +56,10 @@ const EST_ROLES    = ['EstudiosSueño', 'Asistencial'];
 const AUTH_ROLES   = [...CM_ROLES, 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
 // Reporte Hallazgos IA: se abre por URL (/hallazgos_ia); en el menú solo lo ven Administrativo y Sistemas
 const HALLAZGOS_IA_ROLES = [...CM_ROLES, 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
+// Gestión Humana: datos personales de colaboradores (el backend valida los mismos cargos)
+// Auditoría de citas: el backend valida los mismos cargos
+const AUD_CITAS_ROLES = [...CM_ROLES, 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
+const GH_ROLES = ['TalentoHumano', 'Auxiliar Talento Humano', 'Administrativo', 'AdministrativoGerencia', 'Sistemas'];
 
 export const AppRouter: React.FC = () => {
   return (
@@ -110,6 +116,17 @@ export const AppRouter: React.FC = () => {
         {/* Hallazgos IA */}
         <Route element={<ProtectedRoute allowedRoles={HALLAZGOS_IA_ROLES} />}>
           <Route path="/hallazgos_ia" element={<HallazgosIA />} />
+        </Route>
+
+        {/* Auditoría de citas */}
+        <Route element={<ProtectedRoute allowedRoles={AUD_CITAS_ROLES} />}>
+          <Route path="/auditoria_citas" element={<AuditoriaCitas />} />
+          <Route path="/auditoria_cita" element={<AuditoriaCitas />} />
+        </Route>
+
+        {/* Gestión Humana */}
+        <Route element={<ProtectedRoute allowedRoles={GH_ROLES} />}>
+          <Route path="/gestion_humana" element={<GestionHumana />} />
         </Route>
 
         {/* Dashboard / Administrativo */}
